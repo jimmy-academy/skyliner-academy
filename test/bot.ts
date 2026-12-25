@@ -7,12 +7,14 @@ let lastDispatch = -99;
 let lastSim: Sim | null = null;
 let tb = 0;
 const decided = new Set<number>();
+const waved = new Set<string>();
 
 export function bot(s: Sim) {
   if (lastSim !== s) {
     lastSim = s;
     lastDispatch = -99;
     tb = 0;
+    waved.clear();
     for (const k in lastRescue) delete lastRescue[k];
   }
   for (const t of s.tapTargets()) if (t.kind === 'alarm' || t.kind === 'psd') t.exec();
@@ -52,7 +54,30 @@ export function bot(s: Sim) {
     }
   }
 
+  // announced crowd waves: send a passing train back to meet them (level 2)
+  if (s.level.id === 'l2') {
+    for (const inc of s.incoming) {
+      const key = inc.st + inc.at.toFixed(1);
+      // time it so the empty train reaches the platform as the crowd does
+      if (waved.has(key) || inc.at - s.t > 12) continue;
+      // pick the train that has least far to come back
+      const target = NET.st(inc.st);
+      let best: { d: number; exec: () => void } | null = null;
+      for (const tr of s.trains) {
+        const z = s.trainZones(tr).find((q) => q.kind === 'reverse' && q.st === inc.st && q.dir === inc.dir);
+        if (!z) continue;
+        const d = Math.hypot(tr.x - target.x, tr.y - target.y);
+        if (!best || d < best.d) best = { d, exec: z.exec };
+      }
+      if (best && best.d < 5) {
+        best.exec();
+        waved.add(key);
+      }
+    }
+  }
+
   for (const tr of s.trains) {
+    if (tr.state === 'parked') continue;
     const z = s.trainZones(tr);
     const clear = z.find((q) => q.kind === 'clear');
     if (clear) clear.exec();
@@ -95,7 +120,7 @@ export function bot(s: Sim) {
       continue;
     }
     const disp = z.filter((q) => q.kind === 'dispatch');
-    if (disp.length && s.t - lastDispatch > 9) {
+    if (disp.length && s.feat.dispatch && s.t - lastDispatch > 9) {
       const run = s.trains.filter((t) => t.line === d.line && t.mission === 'service').length;
       const want = d.line === 'A' ? 5 : 7;
       if (run < want) {

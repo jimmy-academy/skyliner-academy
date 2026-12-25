@@ -31,14 +31,13 @@ const depotHint = (s: Sim, line: 'A' | 'T' | null, to: { x: number; y: number })
   return { kind: 'drag', from: { x: p.x, y: p.y }, to };
 };
 
-const SIG_LINK = ['TSY_T', 'J_T'];
 
 export const LEVELS: LevelDef[] = [
   {
     id: 'l1', num: 1, title: '晨早出廠', brief: '把列車由小蠔灣車廠拖到正綫，開出頭班車。',
     dur: 480, run: { A: 0, T: 0 }, depot: { A: 5, T: 7 }, feat: { dispatch: true },
     demand: ramp([[0, 0.2], [100, 0.55], [240, 1.0], [480, 1.2]]),
-    stars: [7050, 9150, 11000],
+    stars: [6800, 8850, 10650],
     script: (s) => {
       s.disneyAM = true;
       s.at(1.5, () => s.alert('把列車由車廠拖到正綫出車'));
@@ -47,29 +46,39 @@ export const LEVELS: LevelDef[] = [
     hint: (s) => (s.hintDone < 3 ? depotHint(s, null, s.hintDone % 2 ? NET.zoneDn : NET.zoneUp) : null),
   },
   {
-    id: 'l2', num: 2, title: '青馬共軌讓路', brief: '點擊訊號燈扣住東涌綫，讓機場快綫先過青馬大橋。',
-    dur: 480, run: { A: 5, T: 7 }, depot: { A: 0, T: 0 }, feat: { signals: SIG_LINK }, prio: 5,
-    demand: ramp([[0, 0.9], [240, 1.1], [480, 1.2]]),
-    stars: [44800, 45950, 46950],
-    script: (s) => s.at(1.5, () => s.alert('點訊號燈：紅燈扣車，綠燈放行')),
-    hint: (s) => {
-      if (s.hintDone >= 4) return null;
-      const sig = NET.signals.find((q) => q.id === 'TSY_T')!;
-      const near = s.trains.some((t) => {
-        if (t.line !== 'A') return false;
-        const e = t.route[t.ri].e;
-        return e.name === 'AD_TSY' || (e.name === 'AD1' && t.hs > e.len - 3);
+    id: 'l2', num: 2, title: '中途掉頭', brief: '月台人潮湧現時，把剛駛過的列車拖回後面的車站：它會在下一站清客、掉頭，空車直去接人。',
+    dur: 480, run: { A: 5, T: 7 }, depot: { A: 1, T: 2 }, parked: 'T', feat: {}, prio: 0,
+    demand: ramp([[0, 0.9], [240, 1.0], [480, 1.1]]),
+    stars: [49000, 52400, 55350],
+    script: (s) => {
+      s.at(1.5, () => s.alert('把行駛中的列車拖回後面的車站：掉頭直去'));
+      const waves: [string, 0 | 1, string][] = [
+        ['NAC', 0, '南昌站往香港人潮將至'],
+        ['OLY', 1, '奧運站往東涌人潮將至'],
+        ['LAK', 0, '荔景站往香港人潮將至'],
+        ['NAC', 1, '南昌站往東涌人潮將至'],
+      ];
+      every(s, 14, 430, 52, (i) => {
+        const w = waves[i % waves.length];
+        s.wave(w[0], 'T', w[1], 520, 24, 45, w[2]);
       });
-      const tcl = s.trains.some((t) => t.line === 'T' && ['TD_TSY', 'TD10'].includes(t.route[t.ri].e.name));
-      if ((near && tcl && !sig.red) || (!near && sig.red)) return { kind: 'tap', to: { x: sig.x, y: sig.y } };
+    },
+    hint: (s) => {
+      if (s.hintDone >= 2) return null;
+      const inc = s.incoming[0];
+      if (!inc) return null;
+      for (const t of s.trains) {
+        const z = s.trainZones(t).find((q) => q.kind === 'reverse' && q.st === inc.st && q.dir === inc.dir);
+        if (z) return { kind: 'drag', from: { x: t.x, y: t.y }, to: { x: z.x, y: z.y } };
+      }
       return null;
     },
   },
   {
     id: 'l3', num: 3, title: '空車救場', brief: '九龍站人潮湧現，把車廠的空車直接拖到九龍站。',
-    dur: 480, run: { A: 5, T: 7 }, depot: { A: 3, T: 3 }, feat: { rescue: ['KOW'] },
+    dur: 480, run: { A: 5, T: 7 }, depot: { A: 3, T: 3 }, parked: 'T', feat: { rescue: ['KOW'] }, prio: 0,
     demand: ramp([[0, 0.9], [480, 1.1]]),
-    stars: [44550, 46050, 47300],
+    stars: [45100, 46950, 48550],
     script: (s) => {
       s.at(1.5, () => s.alert('把空車由車廠拖到九龍站救場'));
       every(s, 12, 420, 58, (i) => {
@@ -88,31 +97,31 @@ export const LEVELS: LevelDef[] = [
   },
   {
     id: 'l4', num: 4, title: '壞車清客回廠', brief: '把故障列車拖到下一站清客，再拖回車廠，然後出車補位。',
-    dur: 540, run: { A: 5, T: 7 }, depot: { A: 2, T: 2 }, feat: { dispatch: true, control: true },
+    dur: 540, run: { A: 5, T: 7 }, depot: { A: 2, T: 2 }, parked: 'T', feat: { dispatch: true }, prio: 0,
     demand: ramp([[0, 0.95], [540, 1.15]]),
-    stars: [29200, 38050, 45650],
+    stars: [27650, 36100, 43300],
     script: (s) => every(s, 20, 490, 62, (i) => s.faultRandom(i % 3 === 1 ? 'A' : 'T')),
   },
   {
-    id: 'l5', num: 5, title: '月台幕門故障', brief: '奧運、南昌幕門故障，點擊派人搶修，再用訊號和空車疏導。',
-    dur: 540, run: { A: 5, T: 7 }, depot: { A: 1, T: 3 }, feat: { signals: SIG_LINK, rescue: '*', control: true },
+    id: 'l5', num: 5, title: '月台幕門故障', brief: '奧運、南昌幕門故障，點擊派人搶修，再用空車疏導。',
+    dur: 540, run: { A: 5, T: 7 }, depot: { A: 1, T: 3 }, parked: 'T', feat: { rescue: '*' }, prio: 0,
     demand: ramp([[0, 1.0], [540, 1.25]]),
-    stars: [31050, 40550, 48650],
+    stars: [32300, 42150, 50600],
     script: (s) => every(s, 18, 500, 48, (i) => s.psdFault(i % 2 ? 'NAC' : 'OLY')),
   },
   {
     id: 'l6', num: 6, title: '乘客緊急掣', brief: '列車上有人按緊急掣，點擊列車派員處理，別讓後面塞車。',
-    dur: 540, run: { A: 5, T: 7 }, depot: { A: 1, T: 3 }, feat: { signals: SIG_LINK, rescue: '*', control: true },
+    dur: 540, run: { A: 5, T: 7 }, depot: { A: 1, T: 3 }, parked: 'T', feat: { rescue: '*' }, prio: 0,
     demand: ramp([[0, 1.0], [540, 1.3]]),
-    stars: [32500, 42400, 50850],
+    stars: [33300, 43450, 52100],
     script: (s) => every(s, 15, 510, 30, () => s.alarmRandom()),
   },
   {
     id: 'l7', num: 7, title: '八號風球・青馬限速', brief: '大橋每個方向只准一列車。把東涌綫拖到青衣折返，讓機場快綫先行。',
     dur: 540, run: { A: 5, T: 7 }, depot: { A: 1, T: 3 },
-    feat: { turnback: true, signals: ['TSY_T', 'TSY_A', 'SUN_UP', 'SUN_A'], dispatch: true, control: true }, prio: 0.5,
+    feat: { turnback: true, signals: ['TSY_T', 'TSY_A', 'SUN_UP', 'SUN_A'], dispatch: true }, prio: 0.5,
     demand: ramp([[0, 1.05], [540, 1.25]]),
-    stars: [30600, 33300, 35600],
+    stars: [30950, 33600, 35900],
     script: (s) => {
       s.setWind(true);
       // typhoon: few people travel to Tung Chung, but the airport is full of stranded passengers
@@ -123,27 +132,22 @@ export const LEVELS: LevelDef[] = [
   },
   {
     id: 'l8', num: 8, title: '博覽館散場潮', brief: '演唱會完場，把空車直接拖到博覽館站接走人潮；迪士尼煙花完場，欣澳亦會迫爆。',
-    dur: 540, run: { A: 5, T: 6 }, depot: { A: 5, T: 2 }, feat: { rescue: ['AWE', 'SUN'], signals: SIG_LINK, control: true }, prio: 0.8,
+    dur: 540, run: { A: 5, T: 6 }, depot: { A: 5, T: 2 }, parked: 'T', feat: { rescue: ['AWE', 'SUN'] }, prio: 0,
     demand: ramp([[0, 1.0], [540, 1.15]]),
-    stars: [49550, 50750, 51800],
+    stars: [49050, 53500, 57300],
     script: (s) => {
       s.at(2, () => s.alert('博覽館演唱會即將散場，預備空車'));
       every(s, 14, 490, 46, (i) => s.wave('AWE', 'A', 0, 110 + (i % 3) * 30, 22, 20, '博覽館散場人潮即將湧到月台'));
       // the Disneyland fireworks end too: crowds change at Sunny Bay, mostly for the city
-      for (const t of [200, 380]) {
-        s.at(t, () => {
-          s.wave('SUN', 'T', 0, 320, 26, 30, '迪士尼煙花完場：人潮湧到欣澳站');
-          s.at(s.t + 30, () => s.surge('SUN', 'T', 1, 70, 26));
-        });
-      }
+      for (const t of [180, 360]) s.at(t, () => s.disneyWave(520, 60, 25, '迪士尼煙花完場：人潮經迪士尼綫湧往欣澳'));
     },
   },
   {
     id: 'l9', num: 9, title: '單線雙程行車', brief: '大橋下行綫封閉。把列車拖過渡線改行對面路軌，並用訊號輪流放行。',
     dur: 540, run: { A: 4, T: 6 }, depot: { A: 1, T: 1 },
-    feat: { signals: ['TSY_T', 'TSY_A', 'SUN_UP', 'SUN_A'], turnback: true, withdraw: true, control: true }, prio: 0.3,
+    feat: { signals: ['TSY_T', 'TSY_A', 'SUN_UP', 'SUN_A'], turnback: true, withdraw: true }, prio: 0.3,
     demand: ramp([[0, 0.8], [540, 0.95]]),
-    stars: [21550, 28100, 33700],
+    stars: [21700, 28300, 34000],
     script: (s) => {
       s.setClosed('bridgeDN', true);
       s.at(1.5, () => s.alert('青馬大橋下行綫封閉：拖列車到對面路軌', 'warn'));
@@ -156,9 +160,9 @@ export const LEVELS: LevelDef[] = [
   {
     id: 'l10', num: 10, title: '終極繁忙時間', brief: '繁忙時間大考驗：讓路、壞車、散場潮、幕門故障一齊嚟。',
     dur: 600, run: { A: 5, T: 7 }, depot: { A: 3, T: 3 },
-    feat: { dispatch: true, rescue: '*', signals: SIG_LINK, turnback: true, withdraw: true, control: true }, prio: 1,
+    feat: { dispatch: true, rescue: '*', turnback: true, withdraw: true }, prio: 0,
     demand: ramp([[0, 1.1], [200, 1.45], [450, 1.5], [600, 1.3]]),
-    stars: [42550, 55500, 66600],
+    stars: [44950, 58650, 70350],
     script: (s) => {
       s.at(1.5, () => s.alert('繁忙時間開始，全綫戒備'));
       every(s, 40, 560, 105, (i) => s.faultRandom(i % 2 ? 'A' : 'T'));
@@ -167,19 +171,16 @@ export const LEVELS: LevelDef[] = [
       for (const t of [150, 330, 500]) {
         s.at(t, () => s.wave('AWE', 'A', 0, 150, 22, 20, '博覽館散場人潮即將湧到月台'));
       }
-      s.at(400, () => {
-        s.wave('SUN', 'T', 0, 320, 26, 30, '迪士尼煙花完場：人潮湧到欣澳站');
-        s.at(s.t + 30, () => s.surge('SUN', 'T', 1, 70, 26));
-      });
+      s.at(380, () => s.disneyWave(520, 60, 25, '迪士尼煙花完場：人潮經迪士尼綫湧往欣澳'));
     },
   },
   // ------------------------------------------------------------ specials
   {
     id: 's1998', num: 11, special: '1998', title: '1998 青衣道岔撞毀', brief: '荔景至青衣下行綫封閉：單線雙程行車，或安排東涌綫青衣折返。',
     dur: 540, run: { A: 4, T: 6 }, depot: { A: 1, T: 2 },
-    feat: { signals: ['LAK_T', 'TSYW_UP', 'TSY_T'], turnback: true, dispatch: true, control: true }, prio: 0.3,
+    feat: { signals: ['LAK_T', 'TSYW_UP', 'TSY_T'], turnback: true, dispatch: true }, prio: 0.3,
     demand: ramp([[0, 0.8], [540, 0.95]]),
-    stars: [24050, 31400, 37650],
+    stars: [24250, 31600, 37950],
     script: (s) => {
       s.setClosed('lakDN', true);
       s.at(1.5, () => s.alert('青衣道岔損毀：荔景至青衣下行綫封閉', 'warn'));
@@ -190,9 +191,9 @@ export const LEVELS: LevelDef[] = [
     dur: 540, run: { A: 3, T: 4 }, depot: { A: 4, T: 5 },
     posA: ['HOK_ap-', 'AD_KOW', 'AU_TSY', 'AU_KOW'],
     posT: ['HOK_dp', 'TD_KOW', 'TD_NAC', 'TD_LAK', 'TU_LAK', 'TU_NAC', 'TU_OLY', 'TU_KOW'],
-    feat: { turnback: true, depotLocked: true, control: true }, prio: 0.3,
+    feat: { turnback: true, depotLocked: true }, prio: 0,
     demand: ramp([[0, 0.9], [540, 1.0]]),
-    stars: [24950, 32500, 39000],
+    stars: [25250, 32950, 39500],
     script: (s) => {
       s.setClosed('bridgeDN', true);
       s.setClosed('bridgeUP', true);
@@ -202,7 +203,7 @@ export const LEVELS: LevelDef[] = [
       s.at(190, () => {
         s.setClosed('bridgeDN', false);
         s.setClosed('bridgeUP', false);
-        s.feat = { dispatch: true, rescue: '*', signals: SIG_LINK, control: true };
+        s.feat = { dispatch: true, rescue: '*' };
         s.crowd.TUC.T[0] += 260;
         s.crowd.AIR.A[0] += 110;
         s.crowd.AWE.A[0] += 60;
@@ -214,9 +215,9 @@ export const LEVELS: LevelDef[] = [
   },
   {
     id: 'smis', num: 13, special: 'misroute', title: '東涌綫誤入機鐵軌', brief: '2007／2015／2023：人手扳道岔。點擊分岔口，確保每列車行啱軌，零誤入。',
-    dur: 420, run: { A: 5, T: 7 }, depot: { A: 0, T: 0 }, feat: { points: true, control: true }, prio: 0.3,
+    dur: 420, run: { A: 5, T: 7 }, depot: { A: 1, T: 1 }, feat: { points: true }, prio: 0,
     demand: ramp([[0, 1.0], [420, 1.1]]),
-    stars: [23450, 30600, 36700],
+    stars: [23700, 30900, 37100],
     script: (s) => s.at(1.5, () => s.alert('點分岔口扳道：青色往機場，橙色往東涌', 'warn')),
   },
 ];

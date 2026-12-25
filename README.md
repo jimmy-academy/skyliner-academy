@@ -35,9 +35,11 @@ landscape (north up), and works offline after the first load.
 | Straight to a station (直達 / 救場) | Drag a depot chip onto a station of its line — each station has one target per direction, so you choose which way the train will serve: it runs there non-stop. To a crowded station it is a relief train (one trip, then back to the depot); otherwise it starts its service from there |
 | Faulty train | Drag it to the next station (`清客`), then drag it to the depot (`直飛回廠`) |
 | Short turnback (青衣折返) | Drag a train onto Tsing Yi |
-| Send a train back (掉頭直去) | Drag a running train onto a station behind it: it puts passengers off at the next station, reverses over the crossover and runs there empty (level 4 onwards, three at a time) |
+| Send a train back (掉頭直去) | Drag a running train onto a station behind it: it puts passengers off at the next station, reverses over the crossover and runs there empty (three at a time) |
 | Single-line working (單線雙程) | Drag a waiting train onto the open track |
-| Hold / release | Tap a signal lamp |
+| Hold / release | Tap a signal lamp (only in the emergency levels: typhoon, single-line working, 1998) |
+| Wake a spare train | Drag the dimmed train stabled in the Tsing Yi siding onto a station |
+| Emergency cross-line working (代行) | Drop a depot or siding train on a station that only the other line serves: a Tung Chung Line train then works the Airport Express, or the reverse |
 | Alarm, platform-door fault | Tap the pulsing icon |
 | Map | One finger pans, two fingers zoom, the corner button fits the whole line |
 
@@ -51,12 +53,14 @@ Trains never collide: ATP brakes them behind the train ahead, red signals and lo
 points for overflowing platforms, for expresses stuck behind stopping trains on the shared Lantau Link, and
 for incidents left unattended. The bar in the top pill is the star rating you are currently on course for.
 
-Ten levels unlock in order (levels 1–3 teach one mechanic each); three specials based on real incidents
+Ten levels unlock in order; three specials based on real incidents
 (1998, 2015, and the 2007/2015/2023 misroutes) unlock after level 5. `自由選關` on the level sheet opens everything.
 
 The moon / sun button above the fit button (and the switch on the level sheet) changes between the night and daytime map.
 
 Each level has an explicit goal — carry a number of passengers within the shift — shown on the level sheet and, live, in the top pill (`carried / next target`). The thin white mark on the bar is where you need to be by now for one star.
+
+The Disneyland Resort Line runs by itself: a pink shuttle between Sunny Bay and Disneyland. People leaving the park reach Sunny Bay a shuttle-load at a time and change to the Tung Chung Line; part of every Tung Chung Line train changes for Disneyland.
 
 Sunny Bay is built as in reality: Tung Chung Line trains call at platform loops while the Airport Express runs through on the two centre tracks and can overtake there.
 

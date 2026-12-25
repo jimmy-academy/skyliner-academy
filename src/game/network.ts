@@ -288,7 +288,7 @@ function build() {
   addSt('NAC', '南昌', 'M', n, -1, U, 0, 1.0);
   addSt('LAK', '荔景', 'M', l, -1, U, 0, 0.7);
   addSt('TSY', '青衣', 'M', t, -1, 3 * U, 0.25, 1.1);
-  addSt('SUN', '欣澳', 'M', s, 1, U, 0, 0.5); // interchange for the Disneyland Resort Line
+  addSt('SUN', '欣澳', 'M', s, -1, U, 0, 0.5); // interchange for the Disneyland Resort Line (label on the seaward side)
   addSt('TUC', '東涌', 'M', z, 1, U, 0, 1.5, true);
   addSt('AIR', '機場', 'B', bA, 1, U, 0.55, 0);
   addSt('AWE', '博覽館', 'B', bW, 1, U, 0.1, 0, true);
@@ -546,8 +546,19 @@ function build() {
   }
   for (const nd of nodes) nd.junction = nd.edges.length >= 3;
 
+  // ---------------------------------------------------------- Disneyland Resort Line
+  // A separate automatic shuttle: platform 3 at Sunny Bay faces the Tung Chung-bound
+  // platform, then the single track swings south-east to Disneyland Resort at Penny's Bay.
+  const drlPts = spline(
+    [M.off(s + 0.34, 5 * U), M.off(s - 0.34, 5 * U), M.off(s - 0.95, 5.2 * U), ll(114.0405, 22.33), ll(114.0452, 22.3245),
+      ll(114.0468, 22.3185), ll(114.0462, 22.315), ll(114.0458, 22.3122)],
+    0.03,
+  );
+  const drlPoly = new Poly(drlPts.pts);
+  const drl = { poly: drlPoly, sun: 0.34, dis: drlPoly.nearest(ll(114.0462, 22.315)), name: '迪士尼' };
+
   return {
-    M, B, nodes, edges, stations, signals, points, E,
+    M, B, nodes, edges, stations, signals, points, E, drl,
     st: (id: string) => stMap.get(id)!,
     ch: { h, k, o, n, l, t, s, z, cJ, bA, bW, tm, a1, a2, c1, c1b, c2, c2b, D0, D1, eA, wA, cL, cL2, TM1: cm.TM1, TM2: cm.TM2, KS1: cm.KS1, KS2: cm.KS2 },
     yardTracks, yardOutline, shed, slots,

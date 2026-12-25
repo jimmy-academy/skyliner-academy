@@ -5,7 +5,7 @@
 import { NET, Edge, U, Line } from './network';
 import { LANDS, HILLS, GRIDS, RUNWAYS, TERMINALS, AREA_LABELS, ROAD_BRIDGES, ll } from './mapdata';
 import { Pt, clamp } from './geom';
-import { Sim, Train, Zone, PLAT_CAP, PAX, platCap, Trav, DepotTrain } from './sim';
+import { Sim, Train, Zone, PLAT_CAP, PAX, DRL_CAP, platCap, Trav, DepotTrain } from './sim';
 
 export interface Cam {
   cx: number;
@@ -102,6 +102,8 @@ interface Theme {
   wind: string;
   badgeBg: string;
   badgeHot: string;
+  drl: string;
+  toneD: string;
 }
 
 const NIGHT: Theme = {
@@ -125,7 +127,7 @@ const NIGHT: Theme = {
   ink: '#f1f6ff', inkOver: '#ffd0d4', inkDim: 'rgba(170,190,215,0.5)', halo: 'rgba(6,12,24,0.9)',
   toneA: '#7ff1f7', toneT: '#ffcb8a', warn: '#FFC247', bad: '255,96,110', gaugeBg: 'rgba(255,255,255,0.16)',
   ringA: '127,241,247', ringT: '255,203,138', mast: 'rgba(220,232,250,0.6)', ui: '255,255,255', wind: '214,236,255',
-  badgeBg: 'rgba(8,16,30,0.86)', badgeHot: '#06101e',
+  badgeBg: 'rgba(8,16,30,0.86)', badgeHot: '#06101e', drl: '241,115,172', toneD: '#ff9cc8',
 };
 
 const DAY: Theme = {
@@ -149,7 +151,7 @@ const DAY: Theme = {
   ink: '#14213a', inkOver: '#c2182c', inkDim: 'rgba(40,56,84,0.5)', halo: 'rgba(255,255,255,0.92)',
   toneA: '#007d8a', toneT: '#bd5e06', warn: '#a86a00', bad: '212,28,48', gaugeBg: 'rgba(20,40,70,0.2)',
   ringA: '0,125,138', ringT: '189,94,6', mast: 'rgba(40,56,84,0.7)', ui: '18,40,70', wind: '70,100,140',
-  badgeBg: 'rgba(255,255,255,0.95)', badgeHot: '#ffffff',
+  badgeBg: 'rgba(255,255,255,0.95)', badgeHot: '#ffffff', drl: '206,52,126', toneD: '#b81c68',
 };
 
 let TH: Theme = NIGHT;
@@ -234,6 +236,7 @@ export class Renderer {
       T: glowSprite('255,160,60'),
       W: glowSprite('235,244,255'),
       D: glowSprite('24,52,92'),
+      P: glowSprite('241,115,172'),
       R: glowSprite('255,70,90'),
       Y: glowSprite('255,196,70'),
       G: glowSprite('60,242,154'),
@@ -689,6 +692,20 @@ export class Renderer {
       ctx.strokeStyle = `rgba(${TH.rail[e.kind]},${dim ? 0.72 : 1})`;
       ctx.stroke();
     }
+    // Disneyland Resort Line
+    ctx.globalCompositeOperation = TH.blend;
+    ctx.beginPath();
+    trace(ctx, NET.drl.poly.pts);
+    ctx.lineWidth = 9 * ws * px;
+    ctx.strokeStyle = `rgba(${TH.drl},0.1)`;
+    ctx.stroke();
+    ctx.lineWidth = 4.2 * ws * px;
+    ctx.strokeStyle = `rgba(${TH.drl},0.22)`;
+    ctx.stroke();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.lineWidth = 1.6 * ws * px;
+    ctx.strokeStyle = `rgba(${TH.drl},1)`;
+    ctx.stroke();
     // buffer stops
     ctx.lineCap = 'butt';
     for (const e of NET.edges) {
@@ -889,6 +906,7 @@ export class Renderer {
 
     this.drawDepotLive(sim, ui, t);
     this.drawStations(sim, t, pulse);
+    this.drawDRL(sim, t, pulse, ui);
     this.drawSignals(sim, t);
     for (const tr of sim.trains) this.drawTrain(sim, tr, t, pulse, ui);
 
@@ -925,7 +943,7 @@ export class Renderer {
       const p = this.w2s(sl.x, sl.y);
       const ang = sl.a + this.cam.rot;
       const ready = d.readyAt <= sim.t && !sim.feat.depotLocked;
-      const usable = ready && (sim.feat.dispatch || sim.feat.rescue);
+      const usable = ready;
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(ang);
@@ -949,11 +967,11 @@ export class Renderer {
       if (d.readyAt > sim.t) this.ring(p.x, p.y, 9, 1 - (d.readyAt - sim.t) / 25, COL.warn, 2);
     }
     // draggable fleet chips (one per line) + depot name
-    const chips = !!(sim.feat.dispatch || sim.feat.rescue || sim.feat.depotLocked);
+    const chips = sim.depot.length > 0 || !!sim.feat.depotLocked;
     for (const line of ['A', 'T'] as const) {
       if (!chips) break;
       const ready = sim.depot.filter((d) => d.line === line && !d.out && d.readyAt <= sim.t).length;
-      const usable = ready > 0 && !sim.feat.depotLocked && (sim.feat.dispatch || sim.feat.rescue);
+      const usable = ready > 0 && !sim.feat.depotLocked;
       const p = this.w2s(NET.chip[line].x, NET.chip[line].y);
       const col = line === 'A' ? COL.A : COL.T;
       const w = 50;
@@ -1186,6 +1204,135 @@ export class Renderer {
     }
   }
 
+  /** Disneyland Resort Line: its two platforms, waiting counts and the shuttle. */
+  private drawDRL(sim: Sim, t: number, pulse: number, ui: UI) {
+    const ctx = this.ctx;
+    const z = this.cam.z;
+    const L = NET.drl;
+    const D = sim.drl;
+    const pw = clamp(z * 0.09, 5.5, 12);
+    const fs = clamp(10.5 + z * 0.02, 11, 15);
+    const bar = (c: number) => {
+      const p = L.poly.at(c);
+      const tn = L.poly.tan(c);
+      const a = this.w2s(p.x + tn.y * 0.055, p.y - tn.x * 0.055);
+      const b = this.w2s(p.x - tn.y * 0.055, p.y + tn.x * 0.055);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.lineWidth = pw + 3.2;
+      ctx.strokeStyle = 'rgba(6,14,26,0.92)';
+      ctx.stroke();
+      ctx.lineWidth = pw;
+      ctx.strokeStyle = '#f3f7ff';
+      ctx.stroke();
+      return { c: this.w2s(p.x, p.y), tn };
+    };
+    // one count: arrow along the direction of travel, number, gauge
+    const count = (x: number, y: number, n: number, dir: 1 | -1, tn: Pt) => {
+      const f = n / DRL_CAP;
+      const tone = f > 1.5 ? `rgba(${TH.bad},${0.75 + 0.25 * pulse})` : TH.toneD;
+      const ax = (tn.x * this.cos - tn.y * this.sin) * dir;
+      const ay = (tn.x * this.sin + tn.y * this.cos) * dir;
+      ctx.beginPath();
+      ctx.moveTo(x + 4.5 + ax * 5, y + ay * 5);
+      ctx.lineTo(x + 4.5 - ax * 3.6 - ay * 2.9, y - ay * 3.6 + ax * 2.9);
+      ctx.lineTo(x + 4.5 - ax * 1.6, y - ay * 1.6);
+      ctx.lineTo(x + 4.5 - ax * 3.6 + ay * 2.9, y - ay * 3.6 - ax * 2.9);
+      ctx.closePath();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = TH.halo;
+      ctx.stroke();
+      ctx.fillStyle = tone;
+      ctx.fill();
+      ctx.font = `700 9.5px ${MONO}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 2.6;
+      const num = String(Math.round(n * PAX));
+      ctx.strokeText(num, x + 11.5, y + 0.5);
+      ctx.fillText(num, x + 11.5, y + 0.5);
+      rr(ctx, x, y + 5.5, 32, 2.6, 1.3);
+      ctx.fillStyle = TH.gaugeBg;
+      ctx.fill();
+      if (f > 0.03) {
+        rr(ctx, x, y + 5.5, Math.max(2.6, 32 * clamp(f, 0, 1)), 2.6, 1.3);
+        ctx.fillStyle = `rgb(${TH.drl})`;
+        ctx.fill();
+      }
+    };
+    // Disneyland Resort station
+    const dis = bar(L.dis);
+    for (const inc of D.incoming) {
+      const k = clamp((inc.at - sim.t) / inc.lead, 0, 1);
+      ctx.beginPath();
+      ctx.arc(dis.c.x, dis.c.y, pw + 8 + 26 * k, 0, Math.PI * 2);
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 5]);
+      ctx.lineDashOffset = -t * 20;
+      ctx.strokeStyle = `rgba(${TH.drl},${0.95 - k * 0.4})`;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.font = `600 ${fs}px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    const nx = dis.tn.y * this.cos + dis.tn.x * this.sin;
+    const lx = nx >= 0 ? dis.c.x + pw / 2 + 7 : dis.c.x - pw / 2 - 7 - Math.max(ctx.measureText(L.name).width, 34);
+    const ly = dis.c.y - (fs + 14) / 2;
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = TH.halo;
+    ctx.strokeText(L.name, lx, ly);
+    ctx.fillStyle = TH.ink;
+    ctx.fillText(L.name, lx, ly);
+    if (!ui.demo) count(lx, ly + fs + 8, D.waitDis, -1, dis.tn);
+    // Sunny Bay platform 3
+    const sun = bar(L.sun);
+    if (!ui.demo) {
+      // towards the outside of the main line (away from the Tung Chung Line tracks)
+      const st = NET.st('SUN');
+      const sc = this.w2s(st.x, st.y);
+      let ux = sun.c.x - sc.x;
+      let uy = sun.c.y - sc.y;
+      const ul = Math.hypot(ux, uy) || 1;
+      ux /= ul;
+      uy /= ul;
+      const cx = sun.c.x + ux * (pw / 2 + 8) - (ux < -0.3 ? 34 : ux > 0.3 ? 0 : 17);
+      const cy = sun.c.y + uy * (pw / 2 + 10);
+      count(cx, cy, D.waitSun, 1, sun.tn);
+    }
+    // shuttle
+    const cw = clamp(z * 0.064, 4.8, 11);
+    const cl = 0.07 * z;
+    ctx.globalCompositeOperation = TH.blend;
+    ctx.globalAlpha = 0.55;
+    const gs = Math.max(cw * 4, cl * 1.7);
+    for (const car of D.cars) {
+      const p = this.w2s(car.x, car.y);
+      ctx.drawImage(this.glow.P, p.x - gs / 2, p.y - gs / 2, gs, gs);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    for (const car of D.cars) {
+      const p = this.w2s(car.x, car.y);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(car.a + this.cam.rot);
+      rr(ctx, -cl / 2, -cw / 2, cl, cw, cw * 0.32);
+      ctx.fillStyle = '#e25a9b';
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(4,10,20,0.7)';
+      ctx.stroke();
+      rr(ctx, -cl / 2 + cl * 0.14, -cw * 0.19, cl * 0.72, cw * 0.38, cw * 0.19);
+      ctx.globalAlpha = 0.3 + 0.7 * clamp(D.load / DRL_CAP, 0, 1);
+      ctx.fillStyle = '#ffe3f0';
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+  }
+
   private drawSignals(sim: Sim, t: number) {
     const ctx = this.ctx;
     const z = this.cam.z;
@@ -1271,7 +1418,7 @@ export class Renderer {
     const cl = 0.11 * z;
     const isA = tr.line === 'A';
     const faulty = tr.fault === 1;
-    const out = tr.mission === 'depot';
+    const out = tr.mission === 'depot' || tr.state === 'parked';
     const key = faulty ? (pulse > 0.5 ? 'R' : 'Y') : tr.empty ? (TH.day ? 'D' : 'W') : tr.line;
     const c = this.w2s(tr.x, tr.y);
     if (c.x < -80 || c.y < -80 || c.x > this.W + 80 || c.y > this.H + 80) return;
@@ -1298,8 +1445,10 @@ export class Renderer {
     ctx.globalCompositeOperation = 'source-over';
 
     const body = faulty ? (pulse > 0.5 ? '#d8303f' : '#c98a16') : out ? '#4a5a72' : tr.empty ? '#cfdcee' : isA ? '#0a9aa6' : '#ee8620';
-    const lite = faulty ? '#ffe9c2' : out ? '#93a3ba' : tr.empty ? (isA ? '#12b6c2' : '#ff9a36') : isA ? '#d5fbff' : '#fff0d8';
-    const fill = tr.empty ? 1 : 0.28 + 0.72 * clamp(tr.load / tr.cap, 0, 1);
+    const cross = tr.serve !== tr.line; // working the other line in an emergency: its colour shows on the roof
+    const lite = faulty ? '#ffe9c2' : out ? '#93a3ba' : cross ? (tr.serve === 'A' ? '#00d9e6' : '#ffa23e')
+      : tr.empty ? (isA ? '#12b6c2' : '#ff9a36') : isA ? '#d5fbff' : '#fff0d8';
+    const fill = tr.empty || cross ? 1 : 0.28 + 0.72 * clamp(tr.load / tr.cap, 0, 1);
     for (let k = tr.cars.length - 1; k >= 0; k--) {
       const car = tr.cars[k];
       const p = this.w2s(car.x, car.y);
@@ -1372,7 +1521,7 @@ export class Renderer {
     const ix = mp.x - Math.cos(na) * (cw / 2 + 15);
     const iy = mp.y - Math.sin(na) * (cw / 2 + 15);
     if (tr.state === 'clearing') this.ring(c.x, c.y, Math.max(15, cl * 2.4), tr.clearT / 4.5, COL.warn, 3);
-    else if (tr.state === 'cleared') {
+    else if (tr.state === 'cleared' || tr.state === 'parked') {
       ctx.beginPath();
       ctx.arc(c.x, c.y, Math.max(15, cl * 2.4) + 3 * pulse, 0, Math.PI * 2);
       ctx.lineWidth = 2;
