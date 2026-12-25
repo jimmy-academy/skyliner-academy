@@ -1,5 +1,5 @@
 // A simple competent player used to calibrate star thresholds.
-import { Sim, PLAT_CAP } from '../src/game/sim';
+import { Sim } from '../src/game/sim';
 import { NET } from '../src/game/network';
 
 const lastRescue: Record<string, number> = {};
@@ -81,10 +81,9 @@ export function bot(s: Sim) {
       .filter((q) => q.kind === 'rescue')
       .map((q) => ({ q, st: NET.stations.find((x) => x.x === q.x && x.y === q.y)! }))
       .filter(({ st }) => {
-        const inc = s.incoming.some((q) => q.st === st.id && q.line === d.line);
-        return (inc || s.crowd[st.id][d.line] > PLAT_CAP[d.line] * 0.75) && s.t - (lastRescue[st.id + d.line] || -99) > 7;
+        return s.pressure(st.id, d.line).p > 0.75 && s.t - (lastRescue[st.id + d.line] || -99) > 7;
       })
-      .sort((a, b) => s.crowd[b.st.id][d.line] - s.crowd[a.st.id][d.line])[0];
+      .sort((a, b) => s.pressure(b.st.id, d.line).p - s.pressure(a.st.id, d.line).p)[0];
     if (rescue) {
       lastRescue[rescue.st.id + d.line] = s.t;
       rescue.q.exec();

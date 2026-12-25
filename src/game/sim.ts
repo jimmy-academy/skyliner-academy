@@ -36,6 +36,7 @@ export interface Train {
   state: TState;
   empty: boolean;
   goalSt: string | null;
+  goalDir: Dir;
   autoDepot: boolean;
   oneTrip: boolean;
   rescueEdge: Edge | null;
@@ -152,8 +153,16 @@ const BR = 0.13; // service braking (km/s²)
 const ACC = 0.075;
 const GAP = 0.13; // stopping gap behind another train
 const SPEED: Record<Line, number> = { A: 0.44, T: 0.31 };
-const CAP: Record<Line, number> = { A: 170, T: 250 };
-export const PLAT_CAP: Record<Line, number> = { A: 110, T: 130 };
+/** One simulation unit is ten passengers; everything shown to the player is multiplied by this. */
+export const PAX = 10;
+/** 0 = towards Hong Kong, 1 = away from Hong Kong (towards the airport / Tung Chung). */
+export type Dir = 0 | 1;
+// An 8-car Tung Chung Line train carries about 2,500; an Airport Express train about 800.
+const CAP: Record<Line, number> = { A: 80, T: 250 };
+export const PLAT_CAP: Record<Line, number> = { A: 55, T: 80 };
+/** Comfortable limit of one platform (one line, one direction), in simulation units. */
+export const platCap = (st: Station, line: Line) => PLAT_CAP[line] * (st.term ? 2 : 1);
+const dirOf = (heading: number): Dir => (heading > 0 ? 1 : 0);
 const CARS = 4;
 const CAR_LEN = 0.11;
 const CAR_GAP = 0.02;
@@ -177,26 +186,27 @@ export class Sim {
   misroutes = 0;
   trains: Train[] = [];
   depot: DepotTrain[] = [];
-  crowd: Record<string, { A: number; T: number }> = {};
-  over: Record<string, { A: boolean; T: boolean }> = {};
+  crowd: Record<string, Record<Line, [number, number]>> = {};
+  over: Record<string, Record<Line, [boolean, boolean]>> = {};
   psd: Record<string, { state: 'fault' | 'repair'; t: number }> = {};
   suspended = new Set<string>();
   rateMul: Record<string, number> = {};
   blockMap = new Map<string, Block>();
   feat: Feat;
   wind = false;
+  disneyAM = false;
   closures = new Set<'bridgeDN' | 'bridgeUP' | 'lakDN'>();
   alertMsg: { id: number; text: string; tone: 'info' | 'warn' | 'good' } | null = null;
   sfx: string[] = [];
   fx: Fx[] = [];
-  incoming: { st: string; line: Line; at: number; lead: number }[] = [];
+  incoming: { st: string; line: Line; dir: Dir; at: number; lead: number }[] = [];
   pen = { over: 0, prio: 0, incident: 0, misroute: 0 };
   hint: Hint | null = null;
   hintDone = 0;
   rand: () => number;
   private events: { t: number; fn: () => void }[] = [];
-  private surges: { st: string; line: Line; rate: number; until: number }[] = [];
-  private pending: { dt: DepotTrain; exit: 'E' | 'W'; mission: Mission; st: string | null }[] = [];
+  private surges: { st: string; line: Line; dir: Dir; rate: number; until: number }[] = [];
+  private pending: { dt: DepotTrain; exit: 'E' | 'W'; mission: Mission; st: string | null; dir: Dir }[] = [];
   private nextId = 1;
   private seq = { A: 101, T: 201 };
   private alertId = 1;
@@ -220,8 +230,8 @@ export class Sim {
     for (const p of NET.points) p.set = p.id === 'P_KOW' ? 1 : 1;
     for (const e of NET.edges) for (const b of e.blocks) this.block(b);
     for (const s of NET.stations) {
-      this.crowd[s.id] = { A: 0, T: 0 };
-      this.over[s.id] = { A: false, T: false };
+      this.crowd[s.id] = { A: [0, 0], T: [0, 0] };
+      this.over[s.id] = { A: [false, false], T: [false, false] };
       this.rateMul[s.id] = 1;
     }
     for (let i = 0; i < level.depot.A; i++) this.depot.push(this.newDepot('A'));
@@ -233,8 +243,10 @@ export class Sim {
     // seed a little crowd so stations are alive from the first second
     for (const s of NET.stations) {
       if (this.suspended.has(s.id)) continue;
-      this.crowd[s.id].A = s.rate.A * 14 * level.demand(0);
-      this.crowd[s.id].T = s.rate.T * 14 * level.demand(0);
+      for (const ln of ['A', 'T'] as const) {
+        const n = s.rate[ln] * 22 * level.demand(0);
+        this.crowd[s.id][ln] = [n * s.up[ln], n * (1 - s.up[ln])];
+      }
     }
     this.rebuildOcc();
     for (const tr of this.trains) this.pose(tr);
@@ -249,10 +261,10 @@ export class Sim {
   }
 
   /** Announce a crowd wave `lead` seconds ahead, then let it arrive. */
-  wave(st: string, line: Line, amount: number, dur: number, lead: number, text: string) {
-    this.incoming.push({ st, line, at: this.t + lead, lead });
+  wave(st: string, line: Line, dir: Dir, amount: number, dur: number, lead: number, text: string) {
+    this.incoming.push({ st, line, dir, at: this.t + lead, lead });
     this.alert(text, 'warn');
-    this.at(this.t + lead, () => this.surge(st, line, amount, dur));
+    this.at(this.t + lead, () => this.surge(st, line, dir, amount, dur));
   }
 
   alert(text: string, tone: 'info' | 'warn' | 'good' = 'info') {
@@ -260,8 +272,8 @@ export class Sim {
     this.sfx.push(tone === 'warn' ? 'alert' : tone === 'good' ? 'good' : 'ping');
   }
 
-  surge(st: string, line: Line, amount: number, dur: number) {
-    this.surges.push({ st, line, rate: amount / dur, until: this.t + dur });
+  surge(st: string, line: Line, dir: Dir, amount: number, dur: number) {
+    this.surges.push({ st, line, dir, rate: amount / dur, until: this.t + dur });
   }
 
   setWind(on: boolean) {
@@ -369,7 +381,7 @@ export class Sim {
   private mkTrain(line: Line, code: string, route: Trav[], hs: number): Train {
     const tr: Train = {
       id: this.nextId++, code, line, route, ri: route.length - 1, hs, ti: 0, ts: 0, claim: route.length - 1,
-      v: 0, load: 0, cap: CAP[line], mission: 'service', state: 'run', empty: false, goalSt: null,
+      v: 0, load: 0, cap: CAP[line], mission: 'service', state: 'run', empty: false, goalSt: null, goalDir: 0,
       autoDepot: false, oneTrip: false, rescueEdge: null, shortWork: false, wrong: false, served: null,
       dwellEdge: null, dwellT: 0, turn: false, pauseT: 0, clearT: 0, fault: 0, alarm: 0, alarmT: 0,
       blockedT: 0, reason: '', tokens: new Set(), blocks: new Set(), ptsDone: new Set(), throatDone: false,
@@ -481,15 +493,13 @@ export class Sim {
     }
   }
 
-  private planDepot(tr: Train) {
-    const cur = this.cur(tr);
-    const o: PlanOpts = { line: tr.line };
-    const isDepot = (e: Edge) => !!e.depot;
-    const direct = this.plan(cur, isDepot, o);
-    if (direct) {
-      this.setRoute(tr, direct);
-      return;
-    }
+  /**
+   * First leg towards a goal: straight there if possible, otherwise to whichever
+   * reversing point (turnback siding or terminus) gives the shortest trip overall.
+   */
+  private routeVia(cur: Trav, goal: (e: Edge) => boolean, o: PlanOpts): Trav[] | null {
+    const direct = this.plan(cur, goal, o);
+    if (direct) return direct;
     let best: Trav[] | null = null;
     let bl = Infinity;
     const len = (p: Trav[]) => p.reduce((a, q) => a + q.e.len, 0);
@@ -497,7 +507,7 @@ export class Sim {
       const p1 = this.plan(cur, g, o);
       if (!p1 || p1.length < 2) continue;
       const last = p1[p1.length - 1];
-      const p2 = this.plan({ e: last.e, d: -last.d as 1 | -1 }, isDepot, o);
+      const p2 = this.plan({ e: last.e, d: -last.d as 1 | -1 }, goal, o);
       if (!p2) continue;
       const tot = len(p1) + len(p2);
       if (tot < bl) {
@@ -505,6 +515,22 @@ export class Sim {
         best = p1;
       }
     }
+    return best;
+  }
+
+  /** Platform of a station that serves passengers travelling in `dir`. */
+  private platformGoal(st: string, dir: Dir) {
+    return (e: Edge) => !!e.station && e.station.id === st && (e.term || e.sense === (dir ? 1 : -1));
+  }
+
+  private planRescue(tr: Train) {
+    const p = this.routeVia(this.cur(tr), this.platformGoal(tr.goalSt!, tr.goalDir), { line: tr.line, ignoreClosed: true });
+    if (p) this.setRoute(tr, p);
+  }
+
+  private planDepot(tr: Train) {
+    const cur = this.cur(tr);
+    const best = this.routeVia(cur, (e: Edge) => !!e.depot, { line: tr.line });
     if (best) this.setRoute(tr, best);
     else {
       // nothing reachable right now (e.g. closure): carry on to the terminus ahead
@@ -515,6 +541,7 @@ export class Sim {
 
   private planMission(tr: Train) {
     if (tr.mission === 'depot') this.planDepot(tr);
+    else if (tr.mission === 'rescue') this.planRescue(tr);
     else {
       if (tr.mission === 'turnback') tr.mission = 'service';
       this.planService(tr);
@@ -844,7 +871,10 @@ export class Sim {
       tr.clearT += dt;
       if (tr.clearT >= 4.5) {
         const st = tr.route[tr.ri].e.station!;
-        this.crowd[st.id][tr.line] += tr.load * 0.8;
+        const here = tr.route[tr.ri];
+        // detrained passengers wait for the next train the same way; at a terminus they have arrived
+        if (here.e.term) this.delivered += tr.load;
+        else this.crowd[st.id][tr.line][dirOf(this.heading(tr))] += tr.load * 0.8;
         tr.load = 0;
         tr.empty = true;
         this.sfx.push('good');
@@ -986,11 +1016,13 @@ export class Sim {
     if (pf && pf.state === 'fault' && !e.term) return; // doors cannot open
     if (!tr.empty && tr.load > 0) {
       const rem = this.remainingStops(tr);
-      const frac = turn || rem <= 1 ? 1 : Math.min(0.75, 1.3 / rem);
+      let frac = turn || rem <= 1 ? 1 : Math.min(0.75, 1.3 / rem);
+      // park opening: a large share of an outbound train changes at Sunny Bay for Disneyland
+      if (this.disneyAM && st.id === 'SUN' && this.heading(tr) > 0) frac = Math.max(frac, 0.5);
       const n = Math.round(tr.load * frac);
       tr.load -= n;
       this.delivered += n;
-      if (n >= 8) this.fx.push({ x: st.x, y: st.y, text: `+${n}`, color: tr.line === 'A' ? '#5fe6ee' : '#ffb866', t: 0 });
+      if (n >= 8) this.fx.push({ x: st.x, y: st.y, text: `+${n * PAX}`, color: tr.line === 'A' ? '#5fe6ee' : '#ffb866', t: 0 });
     }
   }
 
@@ -1002,19 +1034,24 @@ export class Sim {
     const p = this.psd[st.id];
     const slow = p && p.state === 'fault' && !e.term;
     const lastTrip = tr.turn && tr.oneTrip && e !== tr.rescueEdge;
-    const canBoard = !tr.empty && tr.mission !== 'depot' && tr.alarm !== 1 && !lastTrip && !slow;
+    // a train about to turn back in the siding takes nobody further than this stop
+    const endOfRun = tr.mission === 'turnback' && !tr.turn && this.remainingStops(tr) <= 1;
+    const canBoard = !tr.empty && tr.mission !== 'depot' && !endOfRun && tr.alarm !== 1 && !lastTrip && !slow;
+    // passengers only board a train going their way; at a terminus that is the way back out
+    const hd = this.heading(tr);
+    const bd: Dir = dirOf(tr.turn ? -hd : hd);
+    const wait = this.crowd[st.id][tr.line];
     if (canBoard && st.stop[tr.line]) {
-      const c = this.crowd[st.id];
-      const n = Math.min(c[tr.line], tr.cap - tr.load, 60 * dt);
+      const n = Math.min(wait[bd], tr.cap - tr.load, 60 * dt);
       if (n > 0) {
-        c[tr.line] -= n;
+        wait[bd] -= n;
         tr.load += n;
       }
     }
     if (tr.alarm === 1) return; // held until staff reset the alarm
     const min = slow ? 9 : e.term ? 4.5 : 3.2;
     const max = 8.5;
-    const more = canBoard && this.crowd[st.id][tr.line] > 1 && tr.load < tr.cap - 1;
+    const more = canBoard && wait[bd] > 1 && tr.load < tr.cap - 1;
     if (tr.dwellT < min || (more && tr.dwellT < max)) return;
     tr.served = e;
     tr.state = 'run';
@@ -1043,7 +1080,7 @@ export class Sim {
       return;
     }
     if (e.term) {
-      if (tr.mission === 'depot') {
+      if (tr.mission === 'depot' || (tr.mission === 'rescue' && e.station!.id !== tr.goalSt)) {
         tr.state = 'pause';
         tr.pauseT = 2;
         return;
@@ -1210,21 +1247,38 @@ export class Sim {
       for (const st of NET.stations) {
         if (!st.stop[dt.line] || st.rate[dt.line] <= 0) continue;
         if (this.feat.rescue !== '*' && !this.feat.rescue.includes(st.id)) continue;
-        if (this.feat.rescue === '*' && this.crowd[st.id][dt.line] < PLAT_CAP[dt.line] * 0.45) continue;
-        if (this.suspended.has(st.id)) continue;
+        const need = this.pressure(st.id, dt.line);
+        if (this.feat.rescue === '*' && need.p < 0.45) continue;
+        if (this.suspended.has(st.id) || need.p <= 0) continue;
         z.push({
           kind: 'rescue', x: st.x, y: st.y, label: '空車救場',
-          exec: () => this.dispatch(dt, st.c < NET.ch.D0 && st.cl === 'M' ? 'E' : 'W', 'rescue', st.id),
+          exec: () => this.dispatch(dt, st.c < NET.ch.D0 && st.cl === 'M' ? 'E' : 'W', 'rescue', st.id, need.dir),
         });
       }
     }
     return z;
   }
 
-  dispatch(dt: DepotTrain, exit: 'E' | 'W', mission: Mission, st: string | null) {
+  /** No service can reach this platform for now (station id, or id + line + direction). */
+  isSuspended(st: string, line: Line, d: Dir): boolean {
+    return this.suspended.has(st) || this.suspended.has(st + line + d);
+  }
+
+  /** How badly a station needs an extra train on a line, and in which direction. */
+  pressure(stId: string, line: Line): { dir: Dir; p: number } {
+    const st = NET.st(stId);
+    const c = this.crowd[stId][line];
+    const cap = platCap(st, line);
+    const p = ([0, 1] as const).map((d) =>
+      this.isSuspended(stId, line, d) ? 0 : c[d] / cap + (this.incoming.some((q) => q.st === stId && q.line === line && q.dir === d) ? 1 : 0),
+    );
+    return p[0] >= p[1] ? { dir: 0, p: p[0] } : { dir: 1, p: p[1] };
+  }
+
+  dispatch(dt: DepotTrain, exit: 'E' | 'W', mission: Mission, st: string | null, dir: Dir = 0) {
     if (dt.out) return;
     dt.out = true;
-    this.pending.push({ dt, exit, mission, st });
+    this.pending.push({ dt, exit, mission, st, dir });
     this.sfx.push('chime');
     this.hintDone++;
   }
@@ -1238,7 +1292,7 @@ export class Sim {
       if (stub.occ.length || out.occ.length || inn.occ.length || stub.to.token) continue;
       const start: Trav = { e: stub, d: 1 };
       let route: Trav[] | null;
-      if (p.mission === 'rescue') route = this.plan(start, (e) => !!e.station && e.station.id === p.st, { line: p.dt.line, ignoreClosed: true });
+      if (p.mission === 'rescue') route = this.routeVia(start, this.platformGoal(p.st!, p.dir), { line: p.dt.line, ignoreClosed: true });
       else {
         const goals = p.exit === 'E' ? ['HOK'] : p.dt.line === 'A' ? ['AWE'] : ['TUC'];
         route = this.plan(start, (e) => e.term && e.station!.id === goals[0], { line: p.dt.line, ignoreClosed: true });
@@ -1250,6 +1304,7 @@ export class Sim {
       tr.mission = p.mission;
       tr.empty = p.mission === 'rescue';
       tr.goalSt = p.st;
+      tr.goalDir = p.dir;
       this.setRoute(tr, route);
       stub.occ.push({ train: tr, lo: 0, hi: stub.len });
       return;
@@ -1312,7 +1367,7 @@ export class Sim {
   // ------------------------------------------------------------ main step
 
   get score(): number {
-    return Math.max(0, Math.round(this.delivered - this.penalty));
+    return Math.max(0, Math.round(this.delivered - this.penalty)) * PAX;
   }
 
   get stars(): number {
@@ -1331,25 +1386,29 @@ export class Sim {
     const mul = this.level.demand(this.t);
     for (const s of NET.stations) {
       const c = this.crowd[s.id];
-      const m = mul * this.rateMul[s.id] * (this.suspended.has(s.id) ? 0.35 : 1);
-      c.A += s.rate.A * m * dt;
-      c.T += s.rate.T * m * dt;
+      const m = mul * this.rateMul[s.id];
+      for (const ln of ['A', 'T'] as const) {
+        const n = s.rate[ln] * m * dt;
+        c[ln][0] += n * s.up[ln] * (this.isSuspended(s.id, ln, 0) ? 0.35 : 1);
+        c[ln][1] += n * (1 - s.up[ln]) * (this.isSuspended(s.id, ln, 1) ? 0.35 : 1);
+      }
     }
     for (let i = this.surges.length - 1; i >= 0; i--) {
       const g = this.surges[i];
-      this.crowd[g.st][g.line] += g.rate * dt;
+      this.crowd[g.st][g.line][g.dir] += g.rate * dt;
       if (this.t >= g.until) this.surges.splice(i, 1);
     }
     for (const s of NET.stations) {
       for (const ln of ['A', 'T'] as const) {
-        const cap = PLAT_CAP[ln] * (s.term ? 1.3 : 1);
-        const c = this.crowd[s.id];
-        if (c[ln] > cap * 8) c[ln] = cap * 8;
-        const ov = c[ln] > cap && !this.suspended.has(s.id);
-        this.over[s.id][ln] = ov;
-        if (ov) {
-          this.pen.over += 6 * dt;
-          const k = s.id + ln;
+        const cap = platCap(s, ln);
+        const c = this.crowd[s.id][ln];
+        for (const d of [0, 1] as const) {
+          if (c[d] > cap * 10) c[d] = cap * 10;
+          const ov = c[d] > cap && !this.isSuspended(s.id, ln, d);
+          this.over[s.id][ln][d] = ov;
+          if (!ov) continue;
+          this.pen.over += 3 * dt;
+          const k = s.id + ln + d;
           if (!this.overAlertAt[k] || this.t - this.overAlertAt[k] > 30) {
             this.overAlertAt[k] = this.t;
             this.alert(`${s.name}站月台迫爆！`, 'warn');

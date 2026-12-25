@@ -94,6 +94,8 @@ export interface Station {
   offMax: number;
   platforms: Edge[];
   rate: { A: number; T: number };
+  /** share of this station's passengers heading towards Hong Kong (the rest head away) */
+  up: { A: number; T: number };
   stop: { A: boolean; T: boolean };
   term: boolean;
 }
@@ -264,7 +266,7 @@ function build() {
     const t = CL[cl].tan(c);
     const s: Station = {
       id, name, cl, c, x: p.x, y: p.y, nx: t.y, ny: -t.x, side, offMin: -offMax, offMax,
-      platforms: [], rate: { A: rA, T: rT }, stop: { A: rA > 0, T: rT > 0 }, term,
+      platforms: [], rate: { A: rA, T: rT }, up: { A: 0.5, T: 0.5 }, stop: { A: rA > 0, T: rT > 0 }, term,
     };
     stations.push(s);
     stMap.set(id, s);
@@ -274,16 +276,23 @@ function build() {
   const h = cm.HOK, k = cm.KOW, o = cm.OLY, n = cm.NAC, l = cm.LAK, t = cm.TSY, s = cm.SUN, z = cm.TUC;
   const bA = cb.AIR, bW = cb.AWE;
 
-  addSt('HOK', '香港', 'M', h, 1, U, 1.1, 1.3, true);
-  addSt('KOW', '九龍', 'M', k, -1, 3 * U, 0.8, 0.9);
+  // Demand is in units of 10 passengers a second. The Tung Chung Line carries roughly six
+  // times the Airport Express (about 210,000 against 36,000 journeys a day).
+  addSt('HOK', '香港', 'M', h, 1, U, 0.5, 1.3, true);
+  addSt('KOW', '九龍', 'M', k, -1, 3 * U, 0.35, 0.9);
   addSt('OLY', '奧運', 'M', o, -1, U, 0, 0.8);
   addSt('NAC', '南昌', 'M', n, -1, U, 0, 1.0);
   addSt('LAK', '荔景', 'M', l, -1, U, 0, 0.7);
-  addSt('TSY', '青衣', 'M', t, -1, 3 * U, 0.6, 1.1);
-  addSt('SUN', '欣澳', 'M', s, 1, U, 0, 0.35);
+  addSt('TSY', '青衣', 'M', t, -1, 3 * U, 0.25, 1.1);
+  addSt('SUN', '欣澳', 'M', s, 1, U, 0, 0.5); // interchange for the Disneyland Resort Line
   addSt('TUC', '東涌', 'M', z, 1, U, 0, 1.5, true);
-  addSt('AIR', '機場', 'B', bA, 1, U, 1.2, 0);
-  addSt('AWE', '博覽館', 'B', bW, 1, U, 0.25, 0, true);
+  addSt('AIR', '機場', 'B', bA, 1, U, 0.55, 0);
+  addSt('AWE', '博覽館', 'B', bW, 1, U, 0.1, 0, true);
+  const UP_SHARE: Record<string, [number, number]> = {
+    HOK: [0, 0], KOW: [0.15, 0.2], OLY: [0, 0.3], NAC: [0, 0.45], LAK: [0, 0.6],
+    TSY: [0.2, 0.7], SUN: [0, 0.8], TUC: [1, 1], AIR: [0.9, 0], AWE: [1, 1],
+  };
+  for (const q of stations) q.up = { A: UP_SHARE[q.id][0], T: UP_SHARE[q.id][1] };
   // A misrouted train still serves whatever platform it ends up at.
   stMap.get('TUC')!.stop.A = true;
   stMap.get('AIR')!.stop.T = true;

@@ -280,7 +280,7 @@ export default function App() {
             <p className="lvname">{level.special ? level.title : `第 ${level.num} 關｜${level.title}`}</p>
             <div className="score">
               <b>{result.score.toLocaleString()}</b>
-              <span>服務分{result.best ? ' · 新紀錄' : ''}</span>
+              <span>載客人次（已扣服務失誤）{result.best ? ' · 新紀錄' : ''}</span>
             </div>
             {level.special === 'misroute' && <p className="note">{result.misroutes === 0 ? '零誤入' : `誤入 ${result.misroutes} 次`}</p>}
             <div className="actions">

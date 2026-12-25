@@ -5,7 +5,7 @@
 import { NET, Edge, U, Line } from './network';
 import { LANDS, HILLS, GRIDS, RUNWAYS, TERMINALS, AREA_LABELS, ROAD_BRIDGES, ll } from './mapdata';
 import { Pt, clamp } from './geom';
-import { Sim, Train, Zone, PLAT_CAP, Trav, DepotTrain } from './sim';
+import { Sim, Train, Zone, PLAT_CAP, PAX, platCap, Trav, DepotTrain } from './sim';
 
 export interface Cam {
   cx: number;
@@ -921,7 +921,7 @@ export class Renderer {
       const b = this.w2s(st.x - st.nx * ext, st.y - st.ny * ext);
       const c = this.w2s(st.x, st.y);
       const ov = sim.over[st.id];
-      const anyOver = ov.A || ov.T;
+      const anyOver = ov.A[0] || ov.A[1] || ov.T[0] || ov.T[1];
       if (anyOver) {
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = 0.5 + 0.5 * pulse;
@@ -964,12 +964,21 @@ export class Renderer {
       const ly = end.y + uy * (pw / 2 + 7);
       ctx.font = `600 ${fs}px ${FONT}`;
       const tw = ctx.measureText(st.name).width;
-      const bars = (st.rate.A > 0 ? 1 : 0) + (st.rate.T > 0 ? 1 : 0);
-      const bh = 3.6;
-      const rowH = 10.5; // one row per line: waiting count + gauge
-      const numW = 20;
-      const bw = Math.max(numW + 4 + 26, tw);
-      const boxH = fs + 3 + bars * rowH;
+      // One row per line; in each row one cell per direction: an arrow pointing the way
+      // those passengers want to travel, how many are waiting, and a fill gauge.
+      const rows: { ln: 'A' | 'T'; dirs: (0 | 1)[] }[] = [];
+      for (const ln of ['A', 'T'] as const) {
+        if (st.rate[ln] <= 0) continue;
+        const dirs: (0 | 1)[] = [];
+        if (st.up[ln] > 0) dirs.push(0);
+        if (st.up[ln] < 1) dirs.push(1);
+        rows.push({ ln, dirs });
+      }
+      const cellW = 37;
+      const rowH = 14;
+      const maxCells = rows.reduce((m, r) => Math.max(m, r.dirs.length), 1);
+      const bw = Math.max(tw, maxCells * cellW - 4);
+      const boxH = fs + 3 + rows.length * rowH;
       let x0: number;
       let y0: number;
       if (Math.abs(ux) > 0.55) {
@@ -986,36 +995,55 @@ export class Renderer {
       ctx.strokeText(st.name, x0, y0);
       ctx.fillStyle = anyOver ? '#ffd0d4' : '#f1f6ff';
       ctx.fillText(st.name, x0, y0);
+      // screen direction of travel away from Hong Kong at this station
+      const wx = -st.ny;
+      const wy = st.nx;
+      const dnx = wx * this.cos - wy * this.sin;
+      const dny = wx * this.sin + wy * this.cos;
       let by = y0 + fs + 3;
-      for (const ln of ['A', 'T'] as const) {
-        if (st.rate[ln] <= 0) continue;
-        const cap = PLAT_CAP[ln] * (st.term ? 1.3 : 1);
-        const f = sim.crowd[st.id][ln] / cap;
-        const tone = f > 1 ? `rgba(255,96,110,${0.75 + 0.25 * pulse})` : f > 0.75 ? COL.warn : ln === 'A' ? COL.Alite : COL.Tlite;
-        // number of passengers waiting for this line
-        ctx.font = `700 9.5px ${MONO}`;
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'middle';
-        ctx.lineWidth = 2.6;
-        ctx.strokeStyle = 'rgba(6,12,24,0.9)';
-        const num = String(Math.round(sim.crowd[st.id][ln]));
-        ctx.strokeText(num, x0 + numW, by + rowH / 2 + 0.5);
-        ctx.fillStyle = tone;
-        ctx.fillText(num, x0 + numW, by + rowH / 2 + 0.5);
-        const gx = x0 + numW + 4;
-        const gw = bw - numW - 4;
-        const gy = by + (rowH - bh) / 2;
-        rr(ctx, gx, gy, gw, bh, bh / 2);
-        ctx.fillStyle = 'rgba(6,12,24,0.75)';
-        ctx.fill();
-        rr(ctx, gx + 0.5, gy + 0.5, gw - 1, bh - 1, bh / 2);
-        ctx.fillStyle = 'rgba(255,255,255,0.14)';
-        ctx.fill();
-        if (f > 0.02) {
-          rr(ctx, gx + 0.5, gy + 0.5, Math.max(bh - 1, (gw - 1) * clamp(f, 0, 1)), bh - 1, bh / 2);
-          ctx.fillStyle = f > 1 ? `rgba(255,77,94,${0.7 + 0.3 * pulse})` : f > 0.75 ? COL.warn : ln === 'A' ? COL.A : COL.T;
+      const cap0 = platCap(st, 'A') / PLAT_CAP.A;
+      for (const row of rows) {
+        const cap = PLAT_CAP[row.ln] * cap0;
+        row.dirs.forEach((d, k) => {
+          const n = sim.crowd[st.id][row.ln][d];
+          const f = n / cap;
+          const tone = f > 1 ? `rgba(255,96,110,${0.75 + 0.25 * pulse})` : f > 0.75 ? COL.warn : row.ln === 'A' ? COL.Alite : COL.Tlite;
+          const cx = x0 + k * cellW;
+          const my = by + 5;
+          // arrow
+          const ax = d ? dnx : -dnx;
+          const ay = d ? dny : -dny;
+          ctx.beginPath();
+          // a slim dart, so the heading is unmistakable at this size
+          ctx.moveTo(cx + 4.5 + ax * 5, my + ay * 5);
+          ctx.lineTo(cx + 4.5 - ax * 3.6 - ay * 2.9, my - ay * 3.6 + ax * 2.9);
+          ctx.lineTo(cx + 4.5 - ax * 1.6, my - ay * 1.6);
+          ctx.lineTo(cx + 4.5 - ax * 3.6 + ay * 2.9, my - ay * 3.6 - ax * 2.9);
+          ctx.closePath();
+          ctx.lineWidth = 2.4;
+          ctx.strokeStyle = 'rgba(6,12,24,0.9)';
+          ctx.stroke();
+          ctx.fillStyle = tone;
           ctx.fill();
-        }
+          // count
+          ctx.font = `700 9.5px ${MONO}`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.lineWidth = 2.6;
+          const num = String(Math.round(n * PAX));
+          ctx.strokeText(num, cx + 11.5, my + 0.5);
+          ctx.fillText(num, cx + 11.5, my + 0.5);
+          // gauge
+          const gw = cellW - 5;
+          rr(ctx, cx, by + 10.5, gw, 2.6, 1.3);
+          ctx.fillStyle = 'rgba(255,255,255,0.16)';
+          ctx.fill();
+          if (f > 0.03) {
+            rr(ctx, cx, by + 10.5, Math.max(2.6, gw * clamp(f, 0, 1)), 2.6, 1.3);
+            ctx.fillStyle = f > 1 ? `rgba(255,77,94,${0.7 + 0.3 * pulse})` : f > 0.75 ? COL.warn : row.ln === 'A' ? COL.A : COL.T;
+            ctx.fill();
+          }
+        });
         by += rowH;
       }
 

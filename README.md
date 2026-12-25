@@ -40,6 +40,12 @@ landscape (north up), and works offline after the first load.
 | Alarm, platform-door fault | Tap the pulsing icon |
 | Map | One finger pans, two fingers zoom, the corner button fits the whole line |
 
+Beside each station, every line shows how many passengers are waiting in each direction: the small arrow
+points the way they want to travel, and a train only picks up people going its way. Numbers follow real
+orders of magnitude — a Tung Chung Line train carries about 2,500 people, an Airport Express train about 800,
+and the Tung Chung Line has roughly six times the Airport Express's demand. Sunny Bay includes interchange
+traffic for Disneyland, and AsiaWorld-Expo fills up when events end.
+
 Trains never collide: ATP brakes them behind the train ahead, red signals and locked junctions. You lose
 points for overflowing platforms, for expresses stuck behind stopping trains on the shared Lantau Link, and
 for incidents left unattended. The bar in the top pill is the star rating you are currently on course for.
