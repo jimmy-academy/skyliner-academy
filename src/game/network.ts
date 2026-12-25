@@ -284,7 +284,7 @@ function build() {
   // times the Airport Express (about 210,000 against 36,000 journeys a day).
   addSt('HOK', '香港', 'M', h, 1, U, 0.5, 1.3, true);
   addSt('KOW', '九龍', 'M', k, -1, 3 * U, 0.35, 0.9);
-  addSt('OLY', '奧運', 'M', o, -1, U, 0, 0.8);
+  addSt('OLY', '奧運', 'M', o, 1, U, 0, 0.8); // name on the harbour side: Kowloon and Nam Cheong take the other
   addSt('NAC', '南昌', 'M', n, -1, U, 0, 1.0);
   addSt('LAK', '荔景', 'M', l, -1, U, 0, 0.7);
   addSt('TSY', '青衣', 'M', t, -1, 3 * U, 0.25, 1.1);

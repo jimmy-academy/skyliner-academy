@@ -1487,8 +1487,9 @@ export class Sim {
   sidePos(stId: string, d: Dir) {
     const st = NET.st(stId);
     if (st.term) return { x: st.x, y: st.y };
-    const cl = NET[st.cl];
-    return cl.at(st.c + (d ? 0.55 : -0.55));
+    // beside the station, on the side of the track that direction uses (trains keep left)
+    const o = (st.offMax + 0.42) * (d ? 1 : -1);
+    return { x: st.x + st.nx * o, y: st.y + st.ny * o };
   }
 
   dispatch(dt: DepotTrain, exit: 'E' | 'W', mission: Mission, st: string | null, dir: Dir = 0, keep = false, serve: Line = dt.line) {

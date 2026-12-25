@@ -29,6 +29,8 @@ export interface UI {
   interacting: boolean;
   time: number;
   demo: boolean;
+  /** screen y just below the top bar, for messages that must stay clear of it */
+  top: number;
 }
 
 const FONT = '"PingFang HK","PingFang TC","Noto Sans TC","Microsoft JhengHei","Heiti TC","WenQuanYi Zen Hei",system-ui,sans-serif';
@@ -926,7 +928,12 @@ export class Renderer {
     }
     ctx.globalAlpha = 1;
 
-    if (ui.drag) this.drawDrag(ui.drag, t);
+    if (ui.drag) {
+      // quieten the map so the drop targets are the only bright things on screen
+      ctx.fillStyle = TH.day ? 'rgba(236,243,248,0.6)' : 'rgba(3,8,18,0.58)';
+      ctx.fillRect(0, 0, this.W, this.H);
+      this.drawDrag(ui.drag, t, ui.top);
+    }
     else if (sim.hint && !ui.demo) this.drawHint(sim, t);
     this.drawCompass();
   }
@@ -1103,7 +1110,7 @@ export class Renderer {
         if (st.up[ln] < 1) dirs.push(1);
         rows.push({ ln, dirs });
       }
-      const cellW = 37;
+      const cellW = 33;
       const rowH = 14;
       const maxCells = rows.reduce((m, r) => Math.max(m, r.dirs.length), 1);
       const bw = Math.max(tw, maxCells * cellW - 4);
@@ -1163,7 +1170,7 @@ export class Renderer {
           ctx.strokeText(num, cx + 11.5, my + 0.5);
           ctx.fillText(num, cx + 11.5, my + 0.5);
           // gauge
-          const gw = cellW - 5;
+          const gw = cellW - 4;
           rr(ctx, cx, by + 10.5, gw, 2.6, 1.3);
           ctx.fillStyle = TH.gaugeBg;
           ctx.fill();
@@ -1506,15 +1513,19 @@ export class Renderer {
     const hx = mp.x + Math.cos(na) * off;
     const hy = mp.y + Math.sin(na) * off;
     if (!ui.demo) {
+      // say why a train is not calling at stations, so a non-stop run never looks like a mistake
+      const tag = tr.state === 'parked' ? ' 後備' : tr.mission === 'depot' ? ' 回廠' : tr.mission === 'clear' ? ' 清客'
+        : tr.empty ? ' 空車' : cross ? ' 代行' : '';
+      const code = tr.code + tag;
       ctx.font = `700 8.5px ${MONO}`;
-      const w = ctx.measureText(tr.code).width + 7;
+      const w = ctx.measureText(code).width + 7;
       rr(ctx, hx - w / 2, hy - 6, w, 12, 6);
-      ctx.fillStyle = 'rgba(6,13,26,0.78)';
+      ctx.fillStyle = tag ? 'rgba(236,243,252,0.94)' : 'rgba(6,13,26,0.78)';
       ctx.fill();
-      ctx.fillStyle = faulty ? '#ffb0b6' : isA ? COL.Alite : COL.Tlite;
+      ctx.fillStyle = tag ? '#10203a' : faulty ? '#ffb0b6' : isA ? COL.Alite : COL.Tlite;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(tr.code, hx, hy + 0.5);
+      ctx.fillText(code, hx, hy + 0.5);
     }
 
     // status
@@ -1601,7 +1612,7 @@ export class Renderer {
     }
   }
 
-  private drawDrag(d: DragUI, t: number) {
+  private drawDrag(d: DragUI, t: number, top: number) {
     const ctx = this.ctx;
     for (const zn of d.zones) {
       const p = this.w2s(zn.x, zn.y);
@@ -1609,7 +1620,7 @@ export class Renderer {
       const col = this.zoneColor(zn, d.line);
       // stations a train can be dragged back to are many and close together: keep them small until chosen
       const small = !!zn.minor && !hot;
-      const r = hot ? 30 : small ? 13 + 1.5 * Math.sin(t * 5 + zn.x) : 21 + 3 * Math.sin(t * 5 + zn.x);
+      const r = hot ? 30 : small ? 14 + 1.2 * Math.sin(t * 5 + zn.x) : 21 + 3 * Math.sin(t * 5 + zn.x);
       ctx.globalCompositeOperation = TH.blend;
       ctx.globalAlpha = hot ? 0.9 : 0.5;
       ctx.drawImage(this.glow[TH.day ? 'D' : 'W'], p.x - r * 2, p.y - r * 2, r * 4, r * 4);
@@ -1617,14 +1628,32 @@ export class Renderer {
       ctx.globalCompositeOperation = 'source-over';
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = hot ? `rgba(${TH.ui},0.16)` : `rgba(${TH.ui},0.05)`;
+      ctx.fillStyle = hot ? `rgba(${TH.ui},0.2)` : TH.day ? 'rgba(255,255,255,0.7)' : 'rgba(6,14,28,0.72)';
       ctx.fill();
-      ctx.lineWidth = hot ? 2.6 : 1.8;
-      ctx.setLineDash(hot ? [] : [5, 5]);
+      ctx.lineWidth = hot ? 3 : 2;
+      ctx.setLineDash(hot || small ? [] : [5, 5]);
       ctx.lineDashOffset = -t * 18;
       ctx.strokeStyle = col;
       ctx.stroke();
       ctx.setLineDash([]);
+      // an arrow in each station target shows which way the train will run from there
+      if (zn.st && zn.dir !== undefined) {
+        const st = NET.st(zn.st);
+        const wx = -st.ny;
+        const wy = st.nx;
+        const sg = zn.dir ? 1 : -1;
+        const ax = (wx * this.cos - wy * this.sin) * sg;
+        const ay = (wx * this.sin + wy * this.cos) * sg;
+        const k = hot ? 1.7 : 1.15;
+        ctx.beginPath();
+        ctx.moveTo(p.x + ax * 5.4 * k, p.y + ay * 5.4 * k);
+        ctx.lineTo(p.x - ax * 3.8 * k - ay * 3.2 * k, p.y - ay * 3.8 * k + ax * 3.2 * k);
+        ctx.lineTo(p.x - ax * 1.6 * k, p.y - ay * 1.6 * k);
+        ctx.lineTo(p.x - ax * 3.8 * k + ay * 3.2 * k, p.y - ay * 3.8 * k - ax * 3.2 * k);
+        ctx.closePath();
+        ctx.fillStyle = col;
+        ctx.fill();
+      }
     }
     if (d.hot && d.hot.route) {
       this.routePath(d.hot.route);
@@ -1689,6 +1718,22 @@ export class Renderer {
       if (zn.minor && !hot) continue;
       this.badge(p.x, p.y - (hot ? 44 : 35), zn.label, this.zoneColor(zn, d.line), hot);
     }
+    // What a drop here will do, spelled out where a finger never covers it.
+    const msg = d.hot ? `${d.hot.st ? NET.st(d.hot.st).name + '　' : ''}${d.hot.label}` : '拖到光圈上放手';
+    ctx.font = `700 ${d.hot ? 16 : 13.5}px ${FONT}`;
+    const mw = ctx.measureText(msg).width + 30;
+    const mh = d.hot ? 36 : 30;
+    const mx = this.W / 2 - mw / 2;
+    rr(ctx, mx, top, mw, mh, mh / 2);
+    ctx.fillStyle = d.hot ? this.zoneColor(d.hot, d.line) : 'rgba(8,16,30,0.86)';
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = d.hot ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.25)';
+    ctx.stroke();
+    ctx.fillStyle = d.hot ? (TH.day ? '#ffffff' : '#06101e') : '#eef4ff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(msg, this.W / 2, top + mh / 2 + 0.5);
   }
 
   private drawHint(sim: Sim, t: number) {

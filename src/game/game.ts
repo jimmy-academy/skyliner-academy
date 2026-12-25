@@ -34,7 +34,7 @@ export class Game {
   paused = false;
   onHud: (h: Hud) => void = () => {};
   onDone: (s: Sim) => void = () => {};
-  private ui: UI = { drag: null, interacting: false, time: 0, demo: true };
+  private ui: UI = { drag: null, interacting: false, time: 0, demo: true, top: 70 };
   private canvas: HTMLCanvasElement;
   private raf = 0;
   private last = 0;
@@ -460,6 +460,7 @@ export class Game {
     } else if (this.pointers.size === 0) this.vel.x = this.vel.y = 0;
 
     this.ui.time += dt;
+    this.ui.top = this.pad.t + 62;
     this.ui.interacting =
       !!this.camT || (this.pointers.size > 0 && !this.ui.drag) || Math.abs(this.vel.x) > 4 || Math.abs(this.vel.y) > 4 || now - this.wheelAt < 160;
     this.r.draw(sim, this.ui);
