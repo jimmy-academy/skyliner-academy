@@ -317,7 +317,7 @@ function build() {
   };
 
   /** Two-platform terminus with a scissors crossover in the throat. */
-  const terminus = (st: string, cl: 'M' | 'B', c: number, sign: 1 | -1, arrOff: number, depOff: number, kind: Kind) => {
+  const terminus = (st: string, cl: 'M' | 'B', c: number, sign: 1 | -1, arrOff: number, depOff: number, kind: Kind, extraOff?: number) => {
     const co = c - sign * 0.85;
     const ci = c - sign * PL;
     const cbuf = c + sign * (PL + 0.02);
@@ -328,6 +328,13 @@ function build() {
     seg(`${st}_dt`, cl, depOff, ci, co, { kind, blocks: [Bt] });
     conn(`${st}_x1`, cl, arrOff, co, depOff, ci, { blocks: [Bt, Bd] });
     conn(`${st}_x2`, cl, arrOff, ci, depOff, co, { blocks: [Bt] });
+    if (extraOff !== undefined) {
+      // a third platform track outside the departure side, reached across the throat
+      const Be = `${st}_e`;
+      seg(`${st}_ep`, cl, extraOff, cbuf, ci, { kind, blocks: [Be], station: st, term: true, bidir: true });
+      conn(`${st}_x3`, cl, arrOff, co, extraOff, ci, { blocks: [Bt, Be] });
+      conn(`${st}_x4`, cl, extraOff, ci, depOff, co, { blocks: [Bt] });
+    }
   };
 
   // ---------------------------------------------------------- key chainages
@@ -342,7 +349,12 @@ function build() {
   const YO = -4 * U; // depot lead lane
 
   // ---------------------------------------------------------- Hong Kong end
-  terminus('HOK', 'M', h, -1, -U, U, 'S');
+  // Hong Kong: three platforms — one for the Airport Express, two for the Tung Chung Line
+  terminus('HOK', 'M', h, -1, -U, U, 'S', 3 * U);
+  stMap.get('HOK')!.offMax = 3 * U;
+  byName.get('HOK_ap')!.kind = 'A';
+  byName.get('HOK_dp')!.kind = 'T';
+  byName.get('HOK_ep')!.kind = 'T';
   seg('DN_tun', 'M', U, h + 0.85, kf, { kind: 'S' });
   seg('UP_tun', 'M', -U, kf, h + 0.85, { kind: 'S' });
 
