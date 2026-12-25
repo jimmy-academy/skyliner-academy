@@ -148,17 +148,18 @@ export default function App() {
 
   const g = game.current;
   const cur = LEVELS.find((l) => l.id === sel)!;
-  // Live service rating: the score projected to the end of the shift, against the star goals.
+  // Goal bar: passengers carried so far against the three star targets. The first
+  // star takes the first 60% of the bar so the three targets never crowd together.
   const rate = (() => {
-    if (!hud) return { proj: 0, pos: () => 0 };
-    const [s1, , s3] = hud.goals;
-    const lo = s1 - (s3 - s1) * 0.55;
-    const hi = s3 + (s3 - s1) * 0.12;
-    const el = Math.max(25, hud.dur - hud.left);
-    return {
-      proj: (hud.score * hud.dur) / el,
-      pos: (v: number) => Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100)),
+    if (!hud) return { pos: () => 0, pace: 0, next: 0 };
+    const [s1, s2, s3] = hud.goals;
+    const pos = (v: number) => {
+      if (v <= s1) return Math.max(0, (v / s1) * 60);
+      if (v <= s2) return 60 + ((v - s1) / (s2 - s1)) * 20;
+      return Math.min(100, 80 + ((v - s2) / (s3 - s2)) * 20);
     };
+    const el = (hud.dur - hud.left) / hud.dur;
+    return { pos, pace: pos(s1 * el), next: hud.score < s1 ? s1 : hud.score < s2 ? s2 : s3 };
   })();
   const playing = screen === 'play' && hud && !hud.demo && level;
   const inProgress = !!level && !!hud && !hud.demo && screen === 'menu' && hud.left > 0;
@@ -175,14 +176,18 @@ export default function App() {
               <button className="lv" onClick={openMenu} aria-label="選擇關卡">
                 {level.special ? '特' : `L${level.num}`}
               </button>
-              <div className="goal" aria-label="服務評級">
+              <div className="goal" aria-label="載客目標">
                 <div className="track">
-                  <div className="fill" style={{ width: `${rate.pos(rate.proj)}%` }} />
+                  <div className="fill" style={{ width: `${rate.pos(hud.score)}%` }} />
+                  <i className="pace" style={{ left: `${rate.pace}%` }} />
                   {hud.goals.map((gl, i) => (
-                    <span key={i} className={rate.proj >= gl ? 'tick on' : 'tick'} style={{ left: `${rate.pos(gl)}%` }}>
-                      <Star on={rate.proj >= gl} size={11} />
+                    <span key={i} className={hud.score >= gl ? 'tick on' : 'tick'} style={{ left: `${60 + i * 20}%` }}>
+                      <Star on={hud.score >= gl} size={11} />
                     </span>
                   ))}
+                </div>
+                <div className="count">
+                  <b>{hud.score.toLocaleString()}</b> / {rate.next.toLocaleString()} 人
                 </div>
               </div>
               <div className={hud.left < 30 ? 'time low' : 'time'}>{fmt(hud.left)}</div>
@@ -207,6 +212,13 @@ export default function App() {
               已暫停 · 點擊繼續
             </button>
           )}
+          <button className="fit theme" onClick={toggleDay} aria-label="切換日間或夜間地圖">
+            {save.day ? (
+              <Icon d="M12 4V2M12 22v-2M4 12H2M22 12h-2M6.3 6.3L4.9 4.9M19.1 19.1l-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4M12 7.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9z" />
+            ) : (
+              <Icon d="M20 14.5A8.5 8.5 0 019.5 4a8.5 8.5 0 1010.5 10.5z" />
+            )}
+          </button>
           <button className="fit" onClick={() => g?.fit()} aria-label="顯示全綫">
             <Icon d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
           </button>
@@ -265,6 +277,16 @@ export default function App() {
             <div className="info">
               <h2>{cur.special ? cur.title : `第 ${cur.num} 關｜${cur.title}`}</h2>
               <p>{unlocked(cur, save) ? cur.brief : cur.special ? '完成第 5 關後解鎖歷史特別關卡。' : '完成上一關後解鎖。'}</p>
+              {unlocked(cur, save) && (
+                <div className="target">
+                  <span>目標　{Math.round(cur.dur / 60)} 分鐘內載客</span>
+                  {cur.stars.map((n, i) => (
+                    <em key={i}>
+                      {'★'.repeat(i + 1)} {n.toLocaleString()}
+                    </em>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="actions">
               {inProgress && (

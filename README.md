@@ -32,7 +32,7 @@ landscape (north up), and works offline after the first load.
 | Action | How |
 | --- | --- |
 | Dispatch a train | Drag the teal (AEL) or orange (TCL) depot chip onto `往香港` / `往機場` / `往東涌` |
-| Straight to a station (飛站直達 / 空車救場) | Drag a depot chip onto any station of its line: the train runs there non-stop. To a crowded station it is a relief train (one trip, then back to the depot); otherwise it starts its service from there |
+| Straight to a station (直達 / 救場) | Drag a depot chip onto a station of its line — each station has one target per direction, so you choose which way the train will serve: it runs there non-stop. To a crowded station it is a relief train (one trip, then back to the depot); otherwise it starts its service from there |
 | Faulty train | Drag it to the next station (`清客`), then drag it to the depot (`直飛回廠`) |
 | Short turnback (青衣折返) | Drag a train onto Tsing Yi |
 | Send a train back (掉頭直去) | Drag a running train onto a station behind it: it puts passengers off at the next station, reverses over the crossover and runs there empty (level 4 onwards, three at a time) |
@@ -54,7 +54,11 @@ for incidents left unattended. The bar in the top pill is the star rating you ar
 Ten levels unlock in order (levels 1–3 teach one mechanic each); three specials based on real incidents
 (1998, 2015, and the 2007/2015/2023 misroutes) unlock after level 5. `自由選關` on the level sheet opens everything.
 
-The level sheet has a `☾ 夜間 / ☀ 日間` switch for a night or daytime map.
+The moon / sun button above the fit button (and the switch on the level sheet) changes between the night and daytime map.
+
+Each level has an explicit goal — carry a number of passengers within the shift — shown on the level sheet and, live, in the top pill (`carried / next target`). The thin white mark on the bar is where you need to be by now for one star.
+
+Sunny Bay is built as in reality: Tung Chung Line trains call at platform loops while the Airport Express runs through on the two centre tracks and can overtake there.
 
 ## Layout of the code
 

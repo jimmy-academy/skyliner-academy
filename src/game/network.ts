@@ -94,6 +94,8 @@ export interface Station {
   side: 1 | -1;
   offMin: number;
   offMax: number;
+  /** lateral extents of the platform markers (one bar per group of adjacent platform tracks) */
+  bars: [number, number][];
   platforms: Edge[];
   rate: { A: number; T: number };
   /** share of this station's passengers heading towards Hong Kong (the rest head away) */
@@ -267,7 +269,7 @@ function build() {
     const p = CL[cl].at(c);
     const t = CL[cl].tan(c);
     const s: Station = {
-      id, name, cl, c, x: p.x, y: p.y, nx: t.y, ny: -t.x, side, offMin: -offMax, offMax,
+      id, name, cl, c, x: p.x, y: p.y, nx: t.y, ny: -t.x, side, offMin: -offMax, offMax, bars: [],
       platforms: [], rate: { A: rA, T: rT }, up: { A: 0.5, T: 0.5 }, stop: { A: rA > 0, T: rT > 0 }, term,
     };
     stations.push(s);
@@ -422,7 +424,6 @@ function build() {
   sig('J_A', 'BU2', '大蠔 機場快綫');
   sig('KOW_T', 'TU_KOW', '九龍 東涌綫');
   sig('KOW_A', 'AU_KOW', '九龍 機場快綫');
-  sig('SUN_UP', 'UP_SUN', '欣澳 上行');
   sig('LAK_T', 'TD_LAK', '荔景 下行');
   sig('TSYW_UP', 'UP6', '青衣西 上行');
 
@@ -498,7 +499,6 @@ function build() {
   turnX('OLY', 'M', o, 'TD_OLY', 'TU_OLY', 'TU10', 'TD4');
   turnX('NAC', 'M', n, 'TD_NAC', 'TU_NAC', 'TU8', 'TD6');
   turnX('TSY', 'M', t, 'TD_TSY', 'TU_TSY', 'TU2', 'TD12');
-  turnX('SUN', 'M', s, 'DN_SUN', 'UP_SUN', 'UP4', 'DN8');
   turnX('AIR', 'B', bA, 'BD_AIR', 'BU_AIR', 'BU2', 'BD2');
   // Lai King: the outbound side is taken by the existing crossover, so the second one sits beyond it.
   splitHead(E('TU6'), 'M', -U, l - PL - RX);
@@ -506,6 +506,44 @@ function build() {
   splitHead(E('TD10'), 'M', U, cL2 + 0.3);
   E('TU_LAK').turn = conn('LAK_ru', 'M', -U, l + PL, U, cL2 + 0.3, { blocks: ['XLAK'] });
   setBlock('XLAK', ['xL_a']);
+
+  // ---------------------------------------------------------- Sunny Bay passing loops
+  // Four tracks, as built: the Tung Chung Line calls at platform loops on the outside
+  // while the Airport Express runs straight through on the two centre tracks.
+  {
+    const sl = s + 0.9; // west end of the loops; the east end shares the scissors node at c2b
+    splitHead(E('DN8'), 'M', U, sl);
+    splitHead(E('UP2'), 'M', -U, sl);
+    conn('sunDivD', 'M', U, c2b, 3 * U, s - PL, { kind: 'T' });
+    seg('LD_SUN', 'M', 3 * U, s - PL, s + PL, { kind: 'T', station: 'SUN' });
+    conn('sunMrgD', 'M', 3 * U, s + PL, U, sl, { kind: 'T' });
+    conn('sunDivU', 'M', -U, sl, -3 * U, s + PL, { kind: 'T' });
+    seg('LU_SUN', 'M', -3 * U, s + PL, s - PL, { kind: 'T', station: 'SUN' });
+    conn('sunMrgU', 'M', -3 * U, s - PL, -U, c2b, { kind: 'T' });
+    // the centre tracks no longer have platforms and belong to the express
+    for (const nm of ['DN6', 'DN_SUN', 'DN8a', 'UP2', 'UP_SUN', 'UP4']) {
+      const e = E(nm);
+      e.kind = 'A';
+      e.station = null;
+    }
+    sets.windUP.push(E('sunMrgU'));
+    const st = stMap.get('SUN')!;
+    st.offMax = 3 * U;
+    st.offMin = -3 * U;
+    sig('SUN_UP', 'LU_SUN', '欣澳 東涌綫');
+    sig('SUN_A', 'UP4', '欣澳 機場快綫');
+  }
+  for (const st of stations) st.platforms = [];
+  for (const e of edges) if (e.station) e.station.platforms.push(e);
+  for (const st of stations) {
+    const offs = [...new Set(st.platforms.map((e) => Math.round(e.off * 1000) / 1000))].sort((a, b) => a - b);
+    st.bars = [];
+    for (const o of offs) {
+      const last = st.bars[st.bars.length - 1];
+      if (last && o - (last[1] - 0.055) <= 2 * U + 0.005) last[1] = o + 0.055;
+      else st.bars.push([o - 0.055, o + 0.055]);
+    }
+  }
   for (const nd of nodes) nd.junction = nd.edges.length >= 3;
 
   return {

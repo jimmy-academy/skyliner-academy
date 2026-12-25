@@ -79,13 +79,16 @@ export function bot(s: Sim) {
     if (!z.length) continue;
     const rescue = z
       .filter((q) => q.kind === 'rescue' && !q.minor && !!s.feat.rescue)
-      .map((q) => ({ q, st: NET.stations.find((x) => x.x === q.x && x.y === q.y)! }))
+      .map((q) => ({ q, st: NET.st(q.st!) }))
       // keep relief trains for the stations the level is about
       .filter(({ st }) => !Array.isArray(s.feat.rescue) || s.feat.rescue.includes(st.id))
       .filter(({ st }) => {
-        return s.pressure(st.id, d.line).p > 0.75 && s.t - (lastRescue[st.id + d.line] || -99) > 7;
+        return true;
       })
-      .sort((a, b) => s.pressure(b.st.id, d.line).p - s.pressure(a.st.id, d.line).p)[0];
+      .filter(({ q, st }) => {
+        return s.pressureDir(st.id, d.line, q.dir!) > 0.75 && s.t - (lastRescue[st.id + d.line] || -99) > 7;
+      })
+      .sort((a, b) => s.pressureDir(b.st.id, d.line, b.q.dir!) - s.pressureDir(a.st.id, d.line, a.q.dir!))[0];
     if (rescue) {
       lastRescue[rescue.st.id + d.line] = s.t;
       rescue.q.exec();

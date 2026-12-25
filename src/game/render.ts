@@ -1051,8 +1051,12 @@ export class Renderer {
         ctx.setLineDash([]);
       }
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
+      for (const [o0, o1] of st.bars) {
+        const p0 = this.w2s(st.x + st.nx * o0, st.y + st.ny * o0);
+        const p1 = this.w2s(st.x + st.nx * o1, st.y + st.ny * o1);
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+      }
       ctx.lineWidth = pw + 3.2;
       ctx.strokeStyle = 'rgba(6,14,26,0.92)';
       ctx.stroke();

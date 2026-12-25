@@ -113,7 +113,61 @@ button {
 .goal {
   flex: 1;
   min-width: 0;
-  padding: 0 8px 0 4px;
+  padding: 0 10px 0 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.count {
+  font-size: 10.5px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--mute);
+  white-space: nowrap;
+}
+
+.count b {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+/* where the score should be by now to earn one star */
+.pace {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 12px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.85);
+  transition: left 0.3s linear;
+}
+
+.fit.theme {
+  bottom: calc(var(--sab) + 70px);
+}
+
+.target {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--mute);
+}
+
+.target em {
+  font-style: normal;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 8px;
+  border-radius: 10px;
+  color: #ffd166;
+  background: rgba(255, 209, 102, 0.1);
+  border: 1px solid rgba(255, 209, 102, 0.28);
 }
 
 .track {

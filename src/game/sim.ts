@@ -125,6 +125,9 @@ export interface Zone {
   route?: Trav[] | null;
   /** one of many similar targets: drawn small and unlabelled until the player hovers it */
   minor?: boolean;
+  /** station and direction this zone refers to, where relevant */
+  st?: string;
+  dir?: Dir;
 }
 
 export interface TapTarget {
@@ -176,7 +179,7 @@ const CAR_LEN = 0.11;
 const CAR_GAP = 0.02;
 
 /** Shared Lantau Link track, where express priority matters. */
-const LINK = new Set<Edge>(NET.edges.filter((e) => /^(DN|UP)(\d+a?|_SUN)$/.test(e.name)));
+const LINK = new Set<Edge>(NET.edges.filter((e) => /^(DN|UP)(\d+a*|_SUN)$/.test(e.name)));
 
 /** Stations of each line in order from Hong Kong outwards. */
 const ORDER: Record<Line, string[]> = {
@@ -186,8 +189,8 @@ const ORDER: Record<Line, string[]> = {
 
 const POS_A = ['HOK_ap-', 'AD_KOW', 'AD_TSY', 'BD_AIR', 'AWE_ap-', 'BU_AIR', 'AU_TSY', 'AU_KOW'];
 const POS_T = [
-  'HOK_dp', 'TD_KOW', 'TD_OLY', 'TD_NAC', 'TD_LAK', 'TD_TSY', 'DN_SUN', 'TUC_ap-',
-  'UP_SUN', 'TU_TSY', 'TU_LAK', 'TU_NAC', 'TU_OLY', 'TU_KOW',
+  'HOK_dp', 'TD_KOW', 'TD_OLY', 'TD_NAC', 'TD_LAK', 'TD_TSY', 'LD_SUN', 'TUC_ap-',
+  'LU_SUN', 'TU_TSY', 'TU_LAK', 'TU_NAC', 'TU_OLY', 'TU_KOW',
 ];
 
 export class Sim {
@@ -1333,15 +1336,21 @@ export class Sim {
       // Drop on any station of the line: the train runs there non-stop. To a crowded
       // station it is a relief train (one trip, then back to the depot); otherwise it
       // simply starts its service from there.
+      // Each station offers one target per direction of travel, so the player picks which way it will go.
       for (const st of NET.stations) {
         if (!st.stop[dt.line] || st.rate[dt.line] <= 0) continue;
         if (this.suspended.has(st.id)) continue;
-        const need = this.pressure(st.id, dt.line);
-        const relief = need.p >= 0.45;
-        z.push({
-          kind: 'rescue', x: st.x, y: st.y, label: relief ? '空車救場' : '飛站直達', minor: !relief,
-          exec: () => this.dispatch(dt, st.c < NET.ch.D0 && st.cl === 'M' ? 'E' : 'W', 'rescue', st.id, need.dir, !relief),
-        });
+        for (const d of [0, 1] as const) {
+          if (d === 0 ? st.up[dt.line] <= 0 : st.up[dt.line] >= 1) continue;
+          if (this.isSuspended(st.id, dt.line, d)) continue;
+          const relief = this.pressureDir(st.id, dt.line, d) >= 0.45;
+          const to = d === 0 ? '香港' : dt.line === 'T' ? '東涌' : st.id === 'AIR' ? '博覽' : '機場';
+          const p = this.sidePos(st.id, d);
+          z.push({
+            kind: 'rescue', x: p.x, y: p.y, label: `${relief ? '救場' : '直達'}往${to}`, minor: !relief, st: st.id, dir: d,
+            exec: () => this.dispatch(dt, st.c < NET.ch.D0 && st.cl === 'M' ? 'E' : 'W', 'rescue', st.id, d, !relief),
+          });
+        }
       }
     }
     return z;
@@ -1354,13 +1363,23 @@ export class Sim {
 
   /** How badly a station needs an extra train on a line, and in which direction. */
   pressure(stId: string, line: Line): { dir: Dir; p: number } {
-    const st = NET.st(stId);
-    const c = this.crowd[stId][line];
-    const cap = platCap(st, line);
-    const p = ([0, 1] as const).map((d) =>
-      this.isSuspended(stId, line, d) ? 0 : c[d] / cap + (this.incoming.some((q) => q.st === stId && q.line === line && q.dir === d) ? 1 : 0),
-    );
+    const p = [this.pressureDir(stId, line, 0), this.pressureDir(stId, line, 1)];
     return p[0] >= p[1] ? { dir: 0, p: p[0] } : { dir: 1, p: p[1] };
+  }
+
+  /** Crowding of one platform (1 = at its limit); an announced wave counts as one more. */
+  pressureDir(stId: string, line: Line, d: Dir): number {
+    if (this.isSuspended(stId, line, d)) return 0;
+    const wave = this.incoming.some((q) => q.st === stId && q.line === line && q.dir === d) ? 1 : 0;
+    return this.crowd[stId][line][d] / platCap(NET.st(stId), line) + wave;
+  }
+
+  /** Map position of a station's drop target for one direction of travel. */
+  sidePos(stId: string, d: Dir) {
+    const st = NET.st(stId);
+    if (st.term) return { x: st.x, y: st.y };
+    const cl = NET[st.cl];
+    return cl.at(st.c + (d ? 0.55 : -0.55));
   }
 
   dispatch(dt: DepotTrain, exit: 'E' | 'W', mission: Mission, st: string | null, dir: Dir = 0, keep = false) {
