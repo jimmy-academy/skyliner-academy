@@ -1376,7 +1376,8 @@ export class Sim {
       if (np) z.push({ kind: 'depot', x: NET.depotPos.x, y: NET.depotPos.y, label: '回廠', exec: () => this.orderClear(tr, np.e, true) });
     }
     if (this.feat.control !== false && tr.mission === 'service' && tr.state !== 'cleared' && !tr.fault && !tr.alarm && !tr.empty) {
-      // Drag back: put passengers off at the next station, reverse there and run empty to a station behind.
+      // Drag to any station: put passengers off at the next station, then run there empty and non-stop
+      // (turning round first if the station is behind).
       const hd = this.heading(tr);
       const order = ORDER[tr.serve];
       const np = this.nextPlatforms(tr).find((q) => q.e.term || (q.e.station!.stop[tr.serve] && q.e.station!.rate[tr.serve] > 0));
@@ -1386,12 +1387,14 @@ export class Sim {
       // Where there is no crossover behind the next station the train turns at the nearest
       // siding or terminus instead: slower, but any train in service can be sent back.
       if (np && at >= 0 && busy < 3) {
-        const dir: Dir = hd > 0 ? 0 : 1;
         for (let k = 0; k < order.length; k++) {
-          if (hd > 0 ? k >= at : k <= at) continue;
+          if (k === at) continue; // that is where it puts its passengers off
+          // a station behind means turning round; one ahead is reached non-stop the same way
+          const behind = hd > 0 ? k < at : k > at;
+          const dir: Dir = (hd > 0) !== behind ? 1 : 0;
           const st = NET.st(order[k]);
           z.push({
-            kind: 'reverse', x: st.x, y: st.y, label: '掉頭直去', minor: true, st: st.id, dir,
+            kind: 'reverse', x: st.x, y: st.y, label: behind ? '掉頭直去' : '飛站直去', minor: true, st: st.id, dir,
             exec: () => {
               this.orderClear(tr, np.e, false);
               if (tr.mission === 'clear') {

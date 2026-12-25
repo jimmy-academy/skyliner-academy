@@ -1,4 +1,4 @@
-// Stress test for "drag a running train back to a station behind it":
+// Stress test for "drag a running train to another station" (ahead or behind):
 // issues the order on random trains every few seconds and checks nothing jams.
 import { LEVELS } from '../src/game/levels';
 import { Sim } from '../src/game/sim';

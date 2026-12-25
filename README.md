@@ -35,7 +35,7 @@ landscape (north up), and works offline after the first load.
 | Straight to a station (直達 / 救場) | Drag a depot chip onto a station of its line — each station has one target per direction, so you choose which way the train will serve: it runs there non-stop. To a crowded station it is a relief train (one trip, then back to the depot); otherwise it starts its service from there |
 | Faulty train | Drag it to the next station (`清客`), then drag it to the depot (`直飛回廠`) |
 | Short turnback (青衣折返) | Drag a train onto Tsing Yi |
-| Send a train back (掉頭直去) | Drag a running train onto a station behind it: it puts passengers off at the next station, reverses over the crossover and runs there empty (three at a time) |
+| Send a train to another station (飛站直去 / 掉頭直去) | Drag a running train onto any station of its line: it puts passengers off at the next station, then runs there empty and non-stop — turning round first if the station is behind it (three at a time) |
 | Single-line working (單線雙程) | Drag a waiting train onto the open track |
 | Hold / release | Tap a signal lamp (only in the emergency levels: typhoon, single-line working, 1998) |
 | Wake a spare train | Drag the dimmed train stabled in the Tsing Yi siding onto a station |
