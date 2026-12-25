@@ -9,15 +9,16 @@ interface Save {
   best: Record<string, number>;
   free: boolean;
   muted: boolean;
+  day: boolean;
 }
 
 const KEY = 'tsyocc.v1';
 const loadSave = (): Save => {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || '{}');
-    return { stars: s.stars || {}, best: s.best || {}, free: !!s.free, muted: !!s.muted };
+    return { stars: s.stars || {}, best: s.best || {}, free: !!s.free, muted: !!s.muted, day: !!s.day };
   } catch {
-    return { stars: {}, best: {}, free: false, muted: false };
+    return { stars: {}, best: {}, free: false, muted: false, day: false };
   }
 };
 const store = (s: Save) => {
@@ -77,6 +78,7 @@ export default function App() {
     game.current = g;
     g.onHud = setHud;
     audio.setMuted(saveRef.current.muted);
+    g.setDay(saveRef.current.day);
     (window as unknown as { __game: Game }).__game = g;
     return () => g.destroy();
   }, []);
@@ -131,6 +133,13 @@ export default function App() {
     audio.setMuted(ns.muted);
   };
 
+  const toggleDay = () => {
+    const ns = { ...save, day: !save.day };
+    setSave(ns);
+    store(ns);
+    game.current?.setDay(ns.day);
+  };
+
   const toggleFree = () => {
     const ns = { ...save, free: !save.free };
     setSave(ns);
@@ -156,7 +165,7 @@ export default function App() {
   const nextLevel = level ? LEVELS.find((l) => l.num === level.num + 1) : null;
 
   return (
-    <div className="app">
+    <div className={save.day ? 'app day' : 'app'}>
       <canvas ref={canvas} className="map" />
 
       {playing && (
@@ -214,9 +223,14 @@ export default function App() {
                   <i className="dot a" />機場快綫<i className="dot t" />東涌綫
                 </p>
               </div>
-              <button className={save.free ? 'free on' : 'free'} onClick={toggleFree}>
-                自由選關
-              </button>
+              <div className="opts">
+                <button className="free" onClick={toggleDay} aria-label="切換日間或夜間地圖">
+                  {save.day ? '☀ 日間' : '☾ 夜間'}
+                </button>
+                <button className={save.free ? 'free on' : 'free'} onClick={toggleFree}>
+                  自由選關
+                </button>
+              </div>
             </div>
             <div className="grid">
               {MAIN.map((l) => {

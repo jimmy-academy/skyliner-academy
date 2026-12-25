@@ -100,6 +100,10 @@ export class Game {
     this.fit(true);
   }
 
+  setDay(day: boolean) {
+    this.r.setDay(day);
+  }
+
   setSpeed(n: number) {
     this.speed = n;
     this.pushHud();

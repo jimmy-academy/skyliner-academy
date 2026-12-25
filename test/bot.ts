@@ -78,7 +78,7 @@ export function bot(s: Sim) {
     const z = s.depotZones(d);
     if (!z.length) continue;
     const rescue = z
-      .filter((q) => q.kind === 'rescue')
+      .filter((q) => q.kind === 'rescue' && !q.minor)
       .map((q) => ({ q, st: NET.stations.find((x) => x.x === q.x && x.y === q.y)! }))
       .filter(({ st }) => {
         return s.pressure(st.id, d.line).p > 0.75 && s.t - (lastRescue[st.id + d.line] || -99) > 7;

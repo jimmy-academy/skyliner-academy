@@ -47,6 +47,117 @@ const COL = {
 };
 const RGB: Record<string, string> = { A: '0,180,192', T: '255,153,51', S: '234,242,255', D: '120,142,176', X: '176,196,226' };
 
+/** Everything that differs between the night map and the daytime map. */
+interface Theme {
+  day: boolean;
+  blend: GlobalCompositeOperation;
+  bg: string;
+  poolEnd: string;
+  pools: string[];
+  shelf: [number, string][];
+  coast: string;
+  land: string;
+  rim1: string;
+  rim2: string;
+  contour: string;
+  warm: string;
+  cool: string;
+  dotWarm: string;
+  dotCool: string;
+  gridGlow: number;
+  gridLine: number;
+  gridDot: number;
+  areaWater: string;
+  areaLand: string;
+  apron: string;
+  taxi: string;
+  asphalt: string;
+  rwEdge: string;
+  rwCentre: string;
+  approach: string;
+  termGlow: string;
+  termEdge: string;
+  termFill: string;
+  shedFill: string;
+  shedEdge: string;
+  yard: string;
+  deckEdge: string;
+  deckFill: string;
+  cable: string;
+  roadBridge: string;
+  rail: Record<string, string>;
+  ink: string;
+  inkOver: string;
+  inkDim: string;
+  halo: string;
+  toneA: string;
+  toneT: string;
+  warn: string;
+  bad: string;
+  gaugeBg: string;
+  ringA: string;
+  ringT: string;
+  mast: string;
+  ui: string;
+  wind: string;
+  badgeBg: string;
+  badgeHot: string;
+}
+
+const NIGHT: Theme = {
+  day: false, blend: 'lighter', bg: '#060e1c', poolEnd: 'rgba(6,14,28,0)',
+  pools: ['rgba(26,62,112,0.55)', 'rgba(18,52,98,0.5)', 'rgba(16,50,92,0.5)', 'rgba(12,34,70,0.4)'],
+  shelf: [
+    [2.8, 'rgba(34,92,156,0.022)'], [2.3, 'rgba(34,92,156,0.024)'], [1.85, 'rgba(36,98,164,0.026)'],
+    [1.45, 'rgba(38,104,170,0.028)'], [1.1, 'rgba(42,112,178,0.03)'], [0.8, 'rgba(46,120,186,0.034)'],
+    [0.55, 'rgba(54,132,198,0.04)'], [0.34, 'rgba(66,146,210,0.05)'], [0.18, 'rgba(84,164,224,0.07)'],
+  ],
+  coast: 'rgba(132,204,244,0.75)', land: '#111c2c', rim1: 'rgba(96,150,204,0.07)', rim2: 'rgba(120,176,224,0.08)',
+  contour: '136,180,214', warm: '255,190,112', cool: '176,212,255', dotWarm: '255,220,170', dotCool: '214,232,255',
+  gridGlow: 0.16, gridLine: 0.13, gridDot: 1,
+  areaWater: 'rgba(120,170,220,0.26)', areaLand: 'rgba(190,210,235,0.2)',
+  apron: 'rgba(40,62,92,0.28)', taxi: 'rgba(96,150,255,0.7)', asphalt: '#070c15', rwEdge: 'rgba(255,236,196,0.8)',
+  rwCentre: 'rgba(255,255,255,0.55)', approach: 'rgba(255,244,214,0.75)',
+  termGlow: 'rgba(120,190,255,0.07)', termEdge: 'rgba(168,214,255,0.7)', termFill: '#1a2a40',
+  shedFill: 'rgba(86,118,160,0.16)', shedEdge: 'rgba(150,190,235,0.35)', yard: 'rgba(150,172,206,0.5)',
+  deckEdge: 'rgba(150,200,240,0.4)', deckFill: '#0b1420', cable: '255,208,132', roadBridge: 'rgba(150,180,215,0.35)',
+  rail: RGB,
+  ink: '#f1f6ff', inkOver: '#ffd0d4', inkDim: 'rgba(170,190,215,0.5)', halo: 'rgba(6,12,24,0.9)',
+  toneA: '#7ff1f7', toneT: '#ffcb8a', warn: '#FFC247', bad: '255,96,110', gaugeBg: 'rgba(255,255,255,0.16)',
+  ringA: '127,241,247', ringT: '255,203,138', mast: 'rgba(220,232,250,0.6)', ui: '255,255,255', wind: '214,236,255',
+  badgeBg: 'rgba(8,16,30,0.86)', badgeHot: '#06101e',
+};
+
+const DAY: Theme = {
+  day: true, blend: 'source-over', bg: '#9ccbe3', poolEnd: 'rgba(156,203,227,0)',
+  pools: ['rgba(196,230,244,0.7)', 'rgba(186,224,240,0.6)', 'rgba(190,226,242,0.6)', 'rgba(176,218,238,0.5)'],
+  shelf: [
+    [2.8, 'rgba(255,255,255,0.03)'], [2.3, 'rgba(255,255,255,0.035)'], [1.85, 'rgba(255,255,255,0.04)'],
+    [1.45, 'rgba(255,255,255,0.045)'], [1.1, 'rgba(255,255,255,0.05)'], [0.8, 'rgba(255,255,255,0.06)'],
+    [0.55, 'rgba(255,255,255,0.07)'], [0.34, 'rgba(255,255,255,0.09)'], [0.18, 'rgba(255,255,255,0.12)'],
+  ],
+  coast: 'rgba(58,110,140,0.6)', land: '#e6ecdf', rim1: 'rgba(255,255,255,0.22)', rim2: 'rgba(240,232,200,0.5)',
+  contour: '92,128,92', warm: '150,138,120', cool: '104,122,150', dotWarm: '255,255,255', dotCool: '255,255,255',
+  gridGlow: 0.24, gridLine: 0.36, gridDot: 0.9,
+  areaWater: 'rgba(36,88,128,0.42)', areaLand: 'rgba(56,76,64,0.34)',
+  apron: 'rgba(150,158,170,0.45)', taxi: 'rgba(70,100,170,0.5)', asphalt: '#59616e', rwEdge: 'rgba(255,255,255,0.9)',
+  rwCentre: 'rgba(255,255,255,0.85)', approach: 'rgba(90,100,120,0.6)',
+  termGlow: 'rgba(20,40,70,0.08)', termEdge: 'rgba(70,92,124,0.85)', termFill: '#f6f8fb',
+  shedFill: 'rgba(110,128,156,0.26)', shedEdge: 'rgba(70,92,124,0.6)', yard: 'rgba(86,100,126,0.7)',
+  deckEdge: 'rgba(60,84,116,0.7)', deckFill: '#cfd7e0', cable: '74,90,116', roadBridge: 'rgba(80,100,130,0.5)',
+  rail: { A: '0,146,160', T: '232,118,8', S: '52,64,86', D: '116,128,148', X: '104,118,142' },
+  ink: '#14213a', inkOver: '#c2182c', inkDim: 'rgba(40,56,84,0.5)', halo: 'rgba(255,255,255,0.92)',
+  toneA: '#007d8a', toneT: '#bd5e06', warn: '#a86a00', bad: '212,28,48', gaugeBg: 'rgba(20,40,70,0.2)',
+  ringA: '0,125,138', ringT: '189,94,6', mast: 'rgba(40,56,84,0.7)', ui: '18,40,70', wind: '70,100,140',
+  badgeBg: 'rgba(255,255,255,0.95)', badgeHot: '#ffffff',
+};
+
+let TH: Theme = NIGHT;
+const DAY_ZONE: Record<string, string> = {
+  '#7ff1f7': '#007d8a', '#ffcb8a': '#bd5e06', '#eaf4ff': '#1d3557', '#FFC247': '#a86a00',
+  '#a9c4ff': '#35508f', '#9fe8ff': '#0b6fa8', '#d7c8ff': '#5b3fb0',
+};
+
 const LAND_ALL: Pt[][] = [...LANDS.map((l) => l.pts), NET.yardOutline];
 
 function trace(ctx: CanvasRenderingContext2D, pts: Pt[], close = false) {
@@ -66,7 +177,7 @@ function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
   ctx.closePath();
 }
 
-const usableLine = (line: Line) => (line === 'A' ? 'rgba(127,241,247,0.5)' : 'rgba(255,203,138,0.5)');
+const usableLine = (line: Line) => `rgba(${line === 'A' ? TH.ringA : TH.ringT},0.55)`;
 
 function glowSprite(rgb: string): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -122,6 +233,7 @@ export class Renderer {
       A: glowSprite('0,200,214'),
       T: glowSprite('255,160,60'),
       W: glowSprite('235,244,255'),
+      D: glowSprite('24,52,92'),
       R: glowSprite('255,70,90'),
       Y: glowSprite('255,196,70'),
       G: glowSprite('60,242,154'),
@@ -139,6 +251,11 @@ export class Renderer {
   }
 
   invalidate() {
+    this.baseCam = null;
+  }
+
+  setDay(day: boolean) {
+    TH = day ? DAY : NIGHT;
     this.baseCam = null;
   }
 
@@ -175,20 +292,20 @@ export class Renderer {
 
     // ---- water
     ctx.setTransform(k, 0, 0, k, 0, 0);
-    ctx.fillStyle = COL.bg;
+    ctx.fillStyle = TH.bg;
     ctx.fillRect(0, 0, W, H);
     const pool = (lon: number, lat: number, r: number, col: string) => {
       const p = toS(ll(lon, lat));
       const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * cam.z);
       g.addColorStop(0, col);
-      g.addColorStop(1, 'rgba(6,14,28,0)');
+      g.addColorStop(1, TH.poolEnd);
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, W, H);
     };
-    pool(114.165, 22.294, 9, 'rgba(26,62,112,0.55)');
-    pool(114.075, 22.345, 8, 'rgba(18,52,98,0.5)');
-    pool(113.955, 22.318, 9, 'rgba(16,50,92,0.5)');
-    pool(114.02, 22.3, 12, 'rgba(12,34,70,0.4)');
+    pool(114.165, 22.294, 9, TH.pools[0]);
+    pool(114.075, 22.345, 8, TH.pools[1]);
+    pool(113.955, 22.318, 9, TH.pools[2]);
+    pool(114.02, 22.3, 12, TH.pools[3]);
 
     this.world(ctx, cam, W, H, k);
     ctx.lineJoin = 'round';
@@ -201,38 +318,28 @@ export class Renderer {
       for (let i = 1; i < pts.length; i++) landPath.lineTo(pts[i].x, pts[i].y);
       landPath.closePath();
     }
-    const shelf: [number, string][] = [
-      [2.8, 'rgba(34,92,156,0.022)'],
-      [2.3, 'rgba(34,92,156,0.024)'],
-      [1.85, 'rgba(36,98,164,0.026)'],
-      [1.45, 'rgba(38,104,170,0.028)'],
-      [1.1, 'rgba(42,112,178,0.03)'],
-      [0.8, 'rgba(46,120,186,0.034)'],
-      [0.55, 'rgba(54,132,198,0.04)'],
-      [0.34, 'rgba(66,146,210,0.05)'],
-      [0.18, 'rgba(84,164,224,0.07)'],
-    ];
+    const shelf = TH.shelf;
     for (const [w, c] of shelf) {
       ctx.lineWidth = w;
       ctx.strokeStyle = c;
       ctx.stroke(landPath);
     }
     ctx.lineWidth = Math.max(2.4 * px, 0.035);
-    ctx.strokeStyle = 'rgba(132,204,244,0.75)';
+    ctx.strokeStyle = TH.coast;
     ctx.stroke(landPath);
 
     // ---- land
-    ctx.fillStyle = '#111c2c';
+    ctx.fillStyle = TH.land;
     ctx.fill(landPath);
 
     ctx.save();
     ctx.clip(landPath);
     // inner rim light
     ctx.lineWidth = 0.42;
-    ctx.strokeStyle = 'rgba(96,150,204,0.07)';
+    ctx.strokeStyle = TH.rim1;
     ctx.stroke(landPath);
     ctx.lineWidth = 0.16;
-    ctx.strokeStyle = 'rgba(120,176,224,0.08)';
+    ctx.strokeStyle = TH.rim2;
     ctx.stroke(landPath);
 
     // topographic contours
@@ -253,7 +360,7 @@ export class Renderer {
           if (i === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
-        ctx.strokeStyle = `rgba(136,180,214,${0.05 + 0.07 * (1 - r / h.rings)})`;
+        ctx.strokeStyle = `rgba(${TH.contour},${(TH.day ? 0.1 : 0.05) + 0.07 * (1 - r / h.rings)})`;
         ctx.stroke();
       }
     }
@@ -263,16 +370,16 @@ export class Renderer {
       ctx.save();
       ctx.translate(g.c.x, g.c.y);
       ctx.rotate(g.ang);
-      const warm = g.cool ? '176,212,255' : '255,190,112';
+      const warm = g.cool ? TH.cool : TH.warm;
       const hw = g.w / 2;
       const hh = g.h / 2;
       const rad = Math.max(hw, hh) * 1.5;
       const gl = ctx.createRadialGradient(0, 0, 0, 0, 0, rad);
-      gl.addColorStop(0, `rgba(${warm},${0.16 * g.lum})`);
+      gl.addColorStop(0, `rgba(${warm},${TH.gridGlow * g.lum})`);
       gl.addColorStop(1, `rgba(${warm},0)`);
       ctx.fillStyle = gl;
       ctx.fillRect(-rad, -rad, rad * 2, rad * 2);
-      ctx.strokeStyle = `rgba(${warm},${0.13 * g.lum})`;
+      ctx.strokeStyle = `rgba(${warm},${TH.gridLine * g.lum})`;
       ctx.lineWidth = Math.max(px * 0.9, 0.01);
       ctx.beginPath();
       const nx = Math.floor(g.w / g.sp);
@@ -294,7 +401,7 @@ export class Renderer {
           const hsh = Math.sin(i * 12.9898 + j * 78.233 + g.c.x * 3.1) * 43758.5453;
           const f = hsh - Math.floor(hsh);
           if (f < 0.48) continue;
-          ctx.fillStyle = `rgba(${g.cool ? '214,232,255' : '255,220,170'},${(0.1 + f * 0.62) * g.lum})`;
+          ctx.fillStyle = `rgba(${g.cool ? TH.dotCool : TH.dotWarm},${(0.1 + f * 0.62) * g.lum * TH.gridDot})`;
           ctx.fillRect(-hw + i * g.sp - d / 2, -hh + j * g.sp - d / 2, d, d);
         }
       }
@@ -315,7 +422,7 @@ export class Renderer {
       const p = toS(a.p);
       const fs = clamp(a.size * (0.8 + cam.z / 110), a.size * 0.9, a.size * 2.2);
       ctx.font = `500 ${fs}px ${FONT}`;
-      ctx.fillStyle = a.water ? 'rgba(120,170,220,0.26)' : 'rgba(190,210,235,0.2)';
+      ctx.fillStyle = a.water ? TH.areaWater : TH.areaLand;
       const chars = [...a.text];
       const sp = fs * 1.5;
       let x = p.x - ((chars.length - 1) * sp) / 2;
@@ -332,7 +439,7 @@ export class Renderer {
     ctx.beginPath();
     trace(ctx, air, true);
     ctx.clip();
-    ctx.fillStyle = 'rgba(40,62,92,0.28)';
+    ctx.fillStyle = TH.apron;
     ctx.fill();
     // taxiway lights (blue) parallel to each runway
     ctx.lineCap = 'butt';
@@ -348,7 +455,7 @@ export class Renderer {
         ctx.lineTo(b.x + nx * o, b.y + ny * o);
         ctx.setLineDash([0.012, 0.085]);
         ctx.lineWidth = Math.max(1.6 * px, 0.016);
-        ctx.strokeStyle = 'rgba(96,150,255,0.7)';
+        ctx.strokeStyle = TH.taxi;
         ctx.stroke();
       }
       ctx.setLineDash([]);
@@ -357,7 +464,7 @@ export class Renderer {
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.lineWidth = 0.1;
-      ctx.strokeStyle = '#070c15';
+      ctx.strokeStyle = TH.asphalt;
       ctx.stroke();
       // edge lights
       for (const o of [-0.05, 0.05]) {
@@ -365,7 +472,7 @@ export class Renderer {
         ctx.moveTo(a.x + nx * o, a.y + ny * o);
         ctx.lineTo(b.x + nx * o, b.y + ny * o);
         ctx.lineWidth = Math.max(px, 0.01);
-        ctx.strokeStyle = 'rgba(255,236,196,0.8)';
+        ctx.strokeStyle = TH.rwEdge;
         ctx.stroke();
       }
       ctx.beginPath();
@@ -373,7 +480,7 @@ export class Renderer {
       ctx.lineTo(b.x, b.y);
       ctx.setLineDash([0.07, 0.09]);
       ctx.lineWidth = Math.max(0.8 * px, 0.008);
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.strokeStyle = TH.rwCentre;
       ctx.stroke();
       ctx.setLineDash([]);
       // thresholds
@@ -394,7 +501,7 @@ export class Renderer {
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const l = Math.hypot(dx, dy);
-      ctx.fillStyle = 'rgba(255,244,214,0.75)';
+      ctx.fillStyle = TH.approach;
       const d = Math.max(1.6 * px, 0.016);
       for (let i = 1; i <= 7; i++) {
         const o = i * 0.085;
@@ -411,13 +518,13 @@ export class Renderer {
         trace(ctx, t.pts);
         if (pass === 0) {
           ctx.lineWidth = t.w + 0.14;
-          ctx.strokeStyle = 'rgba(120,190,255,0.07)';
+          ctx.strokeStyle = TH.termGlow;
         } else if (pass === 1) {
           ctx.lineWidth = t.w + Math.max(2.4 * px, 0.022);
-          ctx.strokeStyle = 'rgba(168,214,255,0.7)';
+          ctx.strokeStyle = TH.termEdge;
         } else {
           ctx.lineWidth = t.w;
-          ctx.strokeStyle = '#1a2a40';
+          ctx.strokeStyle = TH.termFill;
         }
         ctx.lineCap = t.w > 0.2 ? 'butt' : 'round';
         ctx.stroke();
@@ -430,10 +537,10 @@ export class Renderer {
   private drawDepot(ctx: CanvasRenderingContext2D, px: number) {
     ctx.beginPath();
     trace(ctx, NET.shed, true);
-    ctx.fillStyle = 'rgba(86,118,160,0.16)';
+    ctx.fillStyle = TH.shedFill;
     ctx.fill();
     ctx.lineWidth = Math.max(px, 0.01);
-    ctx.strokeStyle = 'rgba(150,190,235,0.35)';
+    ctx.strokeStyle = TH.shedEdge;
     ctx.setLineDash([0.06, 0.05]);
     ctx.stroke();
     ctx.setLineDash([]);
@@ -441,7 +548,7 @@ export class Renderer {
       ctx.beginPath();
       trace(ctx, tr);
       ctx.lineWidth = Math.max(1.1 * px, 0.012);
-      ctx.strokeStyle = 'rgba(150,172,206,0.5)';
+      ctx.strokeStyle = TH.yard;
       ctx.stroke();
     }
   }
@@ -457,10 +564,10 @@ export class Renderer {
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.lineWidth = w + Math.max(2 * px, 0.02);
-      ctx.strokeStyle = 'rgba(150,200,240,0.4)';
+      ctx.strokeStyle = TH.deckEdge;
       ctx.stroke();
       ctx.lineWidth = w;
-      ctx.strokeStyle = '#0b1420';
+      ctx.strokeStyle = TH.deckFill;
       ctx.stroke();
       ctx.lineCap = 'round';
     };
@@ -468,7 +575,7 @@ export class Renderer {
 
     const gold = (w: number, a: number) => {
       ctx.lineWidth = w;
-      ctx.strokeStyle = `rgba(255,208,132,${a})`;
+      ctx.strokeStyle = `rgba(${TH.cable},${a})`;
       ctx.stroke();
     };
     // ---- Tsing Ma: suspension cables folded flat either side of the deck
@@ -546,7 +653,7 @@ export class Renderer {
       ctx.moveTo(rb.a.x, rb.a.y);
       ctx.lineTo(rb.b.x, rb.b.y);
       ctx.lineWidth = Math.max(2 * px, 0.05);
-      ctx.strokeStyle = 'rgba(150,180,215,0.35)';
+      ctx.strokeStyle = TH.roadBridge;
       ctx.stroke();
       stay(rb.a, rb.b, rb.towers, 0.16, 0.45);
     }
@@ -560,16 +667,16 @@ export class Renderer {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     // glow
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = TH.blend;
     for (const e of edges) {
       const dim = e.kind === 'D' || e.kind === 'X';
       ctx.beginPath();
       trace(ctx, e.poly.pts);
       ctx.lineWidth = (dim ? 5 : 10) * ws * px;
-      ctx.strokeStyle = `rgba(${RGB[e.kind]},${dim ? 0.05 : 0.1})`;
+      ctx.strokeStyle = `rgba(${TH.rail[e.kind]},${dim ? 0.05 : 0.1})`;
       ctx.stroke();
       ctx.lineWidth = (dim ? 2.6 : 4.6) * ws * px;
-      ctx.strokeStyle = `rgba(${RGB[e.kind]},${dim ? 0.1 : 0.22})`;
+      ctx.strokeStyle = `rgba(${TH.rail[e.kind]},${dim ? 0.1 : 0.22})`;
       ctx.stroke();
     }
     ctx.globalCompositeOperation = 'source-over';
@@ -579,7 +686,7 @@ export class Renderer {
       ctx.beginPath();
       trace(ctx, e.poly.pts);
       ctx.lineWidth = (dim ? 1.15 : 1.7) * ws * px;
-      ctx.strokeStyle = `rgba(${RGB[e.kind]},${dim ? 0.72 : 1})`;
+      ctx.strokeStyle = `rgba(${TH.rail[e.kind]},${dim ? 0.72 : 1})`;
       ctx.stroke();
     }
     // buffer stops
@@ -646,7 +753,7 @@ export class Renderer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = COL.bg;
+    ctx.fillStyle = TH.bg;
     ctx.fillRect(0, 0, W, H);
     if (this.base && this.baseCam) {
       const ratio = cam.z / this.baseCam.z;
@@ -676,7 +783,7 @@ export class Renderer {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.lineWidth = w;
-    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.strokeStyle = `rgba(${TH.ui},0.18)`;
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(frac, 0, 1));
@@ -691,12 +798,12 @@ export class Renderer {
     const w = ctx.measureText(text).width + 14;
     const h = hot ? 22 : 20;
     rr(ctx, x - w / 2, y - h / 2, w, h, h / 2);
-    ctx.fillStyle = hot ? col : 'rgba(8,16,30,0.86)';
+    ctx.fillStyle = hot ? col : TH.badgeBg;
     ctx.fill();
     ctx.lineWidth = 1.2;
     ctx.strokeStyle = col;
     ctx.stroke();
-    ctx.fillStyle = hot ? '#06101e' : col;
+    ctx.fillStyle = hot ? TH.badgeHot : col;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, x, y + 0.5);
@@ -743,7 +850,7 @@ export class Renderer {
         const h = ch === c.TM1 || ch === c.TM2 ? 0.4 : 0.27;
         for (const sg of [-1, 1]) {
           const p = this.w2s(p0.x + tn.y * h * sg, p0.y - tn.x * h * sg);
-          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalCompositeOperation = TH.blend;
           ctx.globalAlpha = 0.8 * blink;
           ctx.drawImage(this.glow.R, p.x - 7, p.y - 7, 14, 14);
           ctx.globalAlpha = 1;
@@ -770,8 +877,8 @@ export class Renderer {
         const b = this.w2s(wx + 0.34, wy + 0.2);
         const al = Math.sin(ph * Math.PI) * 0.5;
         const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-        g.addColorStop(0, 'rgba(200,230,255,0)');
-        g.addColorStop(1, `rgba(214,236,255,${al})`);
+        g.addColorStop(0, `rgba(${TH.wind},0)`);
+        g.addColorStop(1, `rgba(${TH.wind},${al})`);
         ctx.strokeStyle = g;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
@@ -823,7 +930,7 @@ export class Renderer {
       ctx.translate(p.x, p.y);
       ctx.rotate(ang);
       if (usable) {
-        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalCompositeOperation = TH.blend;
         ctx.globalAlpha = 0.35 + 0.15 * Math.sin(t * 2.2 + d.slot);
         ctx.drawImage(this.glow[d.line], -cl * 2.4, -cw * 2.2, cl * 4.8, cw * 4.4);
         ctx.globalCompositeOperation = 'source-over';
@@ -861,7 +968,7 @@ export class Renderer {
       ctx.stroke();
       ctx.setLineDash([]);
       if (usable) {
-        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalCompositeOperation = TH.blend;
         ctx.globalAlpha = 0.5 + 0.2 * Math.sin(t * 2.6 + (line === 'A' ? 0 : 1.5));
         ctx.drawImage(this.glow[line], p.x - 44, p.y - 34, 88, 68);
         ctx.globalAlpha = 1;
@@ -904,9 +1011,9 @@ export class Renderer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(6,12,24,0.85)';
+    ctx.strokeStyle = TH.halo;
     ctx.strokeText('小蠔灣車廠', lp.x, lp.y);
-    ctx.fillStyle = sim.feat.depotLocked ? 'rgba(170,190,215,0.5)' : 'rgba(190,212,240,0.9)';
+    ctx.fillStyle = sim.feat.depotLocked ? TH.inkDim : TH.ink;
     ctx.fillText('小蠔灣車廠', lp.x, lp.y);
   }
 
@@ -923,7 +1030,7 @@ export class Renderer {
       const ov = sim.over[st.id];
       const anyOver = ov.A[0] || ov.A[1] || ov.T[0] || ov.T[1];
       if (anyOver) {
-        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalCompositeOperation = TH.blend;
         ctx.globalAlpha = 0.5 + 0.5 * pulse;
         const r = 26 + pw * 2;
         ctx.drawImage(this.glow.R, c.x - r, c.y - r, r * 2, r * 2);
@@ -939,7 +1046,7 @@ export class Renderer {
         ctx.lineWidth = 2;
         ctx.setLineDash([4, 5]);
         ctx.lineDashOffset = -t * 20;
-        ctx.strokeStyle = inc.line === 'A' ? `rgba(127,241,247,${0.9 - k * 0.4})` : `rgba(255,203,138,${0.9 - k * 0.4})`;
+        ctx.strokeStyle = `rgba(${inc.line === 'A' ? TH.ringA : TH.ringT},${0.9 - k * 0.4})`;
         ctx.stroke();
         ctx.setLineDash([]);
       }
@@ -991,9 +1098,9 @@ export class Renderer {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.lineWidth = 3.2;
-      ctx.strokeStyle = 'rgba(6,12,24,0.9)';
+      ctx.strokeStyle = TH.halo;
       ctx.strokeText(st.name, x0, y0);
-      ctx.fillStyle = anyOver ? '#ffd0d4' : '#f1f6ff';
+      ctx.fillStyle = anyOver ? TH.inkOver : TH.ink;
       ctx.fillText(st.name, x0, y0);
       // screen direction of travel away from Hong Kong at this station
       const wx = -st.ny;
@@ -1007,7 +1114,7 @@ export class Renderer {
         row.dirs.forEach((d, k) => {
           const n = sim.crowd[st.id][row.ln][d];
           const f = n / cap;
-          const tone = f > 1 ? `rgba(255,96,110,${0.75 + 0.25 * pulse})` : f > 0.75 ? COL.warn : row.ln === 'A' ? COL.Alite : COL.Tlite;
+          const tone = f > 1 ? `rgba(${TH.bad},${0.75 + 0.25 * pulse})` : f > 0.75 ? TH.warn : row.ln === 'A' ? TH.toneA : TH.toneT;
           const cx = x0 + k * cellW;
           const my = by + 5;
           // arrow
@@ -1021,7 +1128,7 @@ export class Renderer {
           ctx.lineTo(cx + 4.5 - ax * 3.6 + ay * 2.9, my - ay * 3.6 - ax * 2.9);
           ctx.closePath();
           ctx.lineWidth = 2.4;
-          ctx.strokeStyle = 'rgba(6,12,24,0.9)';
+          ctx.strokeStyle = TH.halo;
           ctx.stroke();
           ctx.fillStyle = tone;
           ctx.fill();
@@ -1036,7 +1143,7 @@ export class Renderer {
           // gauge
           const gw = cellW - 5;
           rr(ctx, cx, by + 10.5, gw, 2.6, 1.3);
-          ctx.fillStyle = 'rgba(255,255,255,0.16)';
+          ctx.fillStyle = TH.gaugeBg;
           ctx.fill();
           if (f > 0.03) {
             rr(ctx, cx, by + 10.5, Math.max(2.6, gw * clamp(f, 0, 1)), 2.6, 1.3);
@@ -1054,7 +1161,7 @@ export class Renderer {
         const iy = c.y - uy * (pw / 2 + 20);
         if (p.state === 'fault') {
           const r = 13 + 2.5 * pulse;
-          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalCompositeOperation = TH.blend;
           ctx.drawImage(this.glow.Y, ix - r * 2.2, iy - r * 2.2, r * 4.4, r * 4.4);
           ctx.globalCompositeOperation = 'source-over';
           ctx.beginPath();
@@ -1092,9 +1199,9 @@ export class Renderer {
       ctx.moveTo(q.x, q.y);
       ctx.lineTo(x, y);
       ctx.lineWidth = 1.6;
-      ctx.strokeStyle = 'rgba(220,232,250,0.6)';
+      ctx.strokeStyle = TH.mast;
       ctx.stroke();
-      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalCompositeOperation = TH.blend;
       const gr = r * (3.4 + (s.red ? 0.6 * Math.sin(t * 6) : 0));
       ctx.drawImage(this.glow[s.red ? 'R' : 'G'], x - gr, y - gr, gr * 2, gr * 2);
       ctx.globalCompositeOperation = 'source-over';
@@ -1130,10 +1237,10 @@ export class Renderer {
         ctx.moveTo(nd.x, nd.y);
         ctx.lineTo(c.x, c.y);
         ctx.lineWidth = 1.6;
-        ctx.strokeStyle = 'rgba(220,232,250,0.6)';
+        ctx.strokeStyle = TH.mast;
         ctx.stroke();
         const rr2 = 11 + 1.5 * Math.sin(t * 4);
-        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalCompositeOperation = TH.blend;
         ctx.drawImage(this.glow[p.set === 0 ? 'A' : 'T'], c.x - 26, c.y - 26, 52, 52);
         ctx.globalCompositeOperation = 'source-over';
         ctx.beginPath();
@@ -1161,13 +1268,13 @@ export class Renderer {
     const isA = tr.line === 'A';
     const faulty = tr.fault === 1;
     const out = tr.mission === 'depot';
-    const key = faulty ? (pulse > 0.5 ? 'R' : 'Y') : tr.empty ? 'W' : tr.line;
+    const key = faulty ? (pulse > 0.5 ? 'R' : 'Y') : tr.empty ? (TH.day ? 'D' : 'W') : tr.line;
     const c = this.w2s(tr.x, tr.y);
     if (c.x < -80 || c.y < -80 || c.x > this.W + 80 || c.y > this.H + 80) return;
 
     // bloom
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = out ? 0.3 : 0.62;
+    ctx.globalCompositeOperation = TH.blend;
+    ctx.globalAlpha = (out ? 0.3 : 0.62) * (TH.day ? 0.75 : 1);
     const gs = Math.max(cw * 4.2, cl * 1.7);
     for (let k = 0; k < tr.cars.length; k++) {
       const p = this.w2s(tr.cars[k].x, tr.cars[k].y);
@@ -1267,7 +1374,7 @@ export class Renderer {
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 4]);
       ctx.lineDashOffset = -t * 14;
-      ctx.strokeStyle = 'rgba(235,244,255,0.9)';
+      ctx.strokeStyle = `rgba(${TH.ui},0.9)`;
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -1290,7 +1397,7 @@ export class Renderer {
 
   private icon(x: number, y: number, r: number, col: string, glyph: string, glow: string) {
     const ctx = this.ctx;
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = TH.blend;
     ctx.drawImage(this.glow[glow], x - r * 2.4, y - r * 2.4, r * 4.8, r * 4.8);
     ctx.globalCompositeOperation = 'source-over';
     ctx.beginPath();
@@ -1308,6 +1415,11 @@ export class Renderer {
   }
 
   private zoneColor(zn: Zone, line: Line): string {
+    const c = this.zoneNight(zn, line);
+    return TH.day ? DAY_ZONE[c] || c : c;
+  }
+
+  private zoneNight(zn: Zone, line: Line): string {
     switch (zn.kind) {
       case 'dispatch': return line === 'A' ? COL.Alite : COL.Tlite;
       case 'rescue': return '#eaf4ff';
@@ -1343,16 +1455,16 @@ export class Renderer {
       const hot = zn === d.hot;
       const col = this.zoneColor(zn, d.line);
       // stations a train can be dragged back to are many and close together: keep them small until chosen
-      const small = zn.kind === 'reverse' && !hot;
+      const small = !!zn.minor && !hot;
       const r = hot ? 30 : small ? 13 + 1.5 * Math.sin(t * 5 + zn.x) : 21 + 3 * Math.sin(t * 5 + zn.x);
-      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalCompositeOperation = TH.blend;
       ctx.globalAlpha = hot ? 0.9 : 0.5;
-      ctx.drawImage(this.glow.W, p.x - r * 2, p.y - r * 2, r * 4, r * 4);
+      ctx.drawImage(this.glow[TH.day ? 'D' : 'W'], p.x - r * 2, p.y - r * 2, r * 4, r * 4);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = hot ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.05)';
+      ctx.fillStyle = hot ? `rgba(${TH.ui},0.16)` : `rgba(${TH.ui},0.05)`;
       ctx.fill();
       ctx.lineWidth = hot ? 2.6 : 1.8;
       ctx.setLineDash(hot ? [] : [5, 5]);
@@ -1364,12 +1476,12 @@ export class Renderer {
     if (d.hot && d.hot.route) {
       this.routePath(d.hot.route);
       ctx.lineWidth = 7;
-      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.strokeStyle = `rgba(${TH.ui},0.14)`;
       ctx.stroke();
       ctx.lineWidth = 2.4;
       ctx.setLineDash([7, 6]);
       ctx.lineDashOffset = -t * 40;
-      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.strokeStyle = `rgba(${TH.ui},0.95)`;
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -1382,11 +1494,11 @@ export class Renderer {
     if (dl > 6) {
       const cx = (s.x + tgt.x) / 2 - (dy / dl) * dl * 0.18;
       const cy = (s.y + tgt.y) / 2 + (dx / dl) * dl * 0.18;
-      const col = d.line === 'A' ? '127,241,247' : '255,203,138';
+      const col = d.line === 'A' ? TH.ringA : TH.ringT;
       ctx.beginPath();
       ctx.moveTo(s.x, s.y);
       ctx.quadraticCurveTo(cx, cy, tgt.x, tgt.y);
-      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalCompositeOperation = TH.blend;
       ctx.lineWidth = 14;
       ctx.strokeStyle = `rgba(${col},0.1)`;
       ctx.stroke();
@@ -1400,28 +1512,28 @@ export class Renderer {
       ctx.lineWidth = 3.4;
       ctx.setLineDash([1, 22]);
       ctx.lineDashOffset = -t * 60;
-      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.strokeStyle = `rgba(${TH.ui},0.95)`;
       ctx.stroke();
       ctx.setLineDash([]);
     }
     ctx.beginPath();
     ctx.arc(s.x, s.y, 13 + 2 * Math.sin(t * 6), 0, Math.PI * 2);
     ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.strokeStyle = `rgba(${TH.ui},0.85)`;
     ctx.stroke();
     if (!d.hot) {
       ctx.beginPath();
       ctx.arc(d.px, d.py, 17, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillStyle = `rgba(${TH.ui},0.12)`;
       ctx.fill();
       ctx.lineWidth = 1.6;
-      ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+      ctx.strokeStyle = `rgba(${TH.ui},0.7)`;
       ctx.stroke();
     }
     for (const zn of d.zones) {
       const p = this.w2s(zn.x, zn.y);
       const hot = zn === d.hot;
-      if (zn.kind === 'reverse' && !hot) continue;
+      if (zn.minor && !hot) continue;
       this.badge(p.x, p.y - (hot ? 44 : 35), zn.label, this.zoneColor(zn, d.line), hot);
     }
   }
@@ -1436,7 +1548,7 @@ export class Renderer {
         ctx.beginPath();
         ctx.arc(to.x, to.y, 10 + 24 * k, 0, Math.PI * 2);
         ctx.lineWidth = 2.2;
-        ctx.strokeStyle = `rgba(255,255,255,${0.85 * (1 - k)})`;
+        ctx.strokeStyle = `rgba(${TH.ui},${0.85 * (1 - k)})`;
         ctx.stroke();
       }
       return;
@@ -1455,7 +1567,7 @@ export class Renderer {
     ctx.quadraticCurveTo(cx, cy, to.x, to.y);
     ctx.lineWidth = 2;
     ctx.setLineDash([2, 7]);
-    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.strokeStyle = `rgba(${TH.ui},0.5)`;
     ctx.stroke();
     ctx.setLineDash([]);
     const u = 1 - ease;
@@ -1465,21 +1577,21 @@ export class Renderer {
     ctx.globalAlpha = al;
     ctx.beginPath();
     ctx.arc(x, y, 15, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillStyle = `rgba(${TH.ui},0.22)`;
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.strokeStyle = `rgba(${TH.ui},0.95)`;
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(x, y, 5, 0, Math.PI * 2);
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = `rgb(${TH.ui})`;
     ctx.fill();
     ctx.globalAlpha = 1;
     ctx.beginPath();
     ctx.arc(to.x, to.y, 20, 0, Math.PI * 2);
     ctx.lineWidth = 1.6;
     ctx.setLineDash([4, 5]);
-    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.strokeStyle = `rgba(${TH.ui},0.6)`;
     ctx.stroke();
     ctx.setLineDash([]);
   }

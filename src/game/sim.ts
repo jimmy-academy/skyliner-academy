@@ -123,6 +123,8 @@ export interface Zone {
   label: string;
   exec: () => void;
   route?: Trav[] | null;
+  /** one of many similar targets: drawn small and unlabelled until the player hovers it */
+  minor?: boolean;
 }
 
 export interface TapTarget {
@@ -218,7 +220,7 @@ export class Sim {
   rand: () => number;
   private events: { t: number; fn: () => void }[] = [];
   private surges: { st: string; line: Line; dir: Dir; rate: number; until: number }[] = [];
-  private pending: { dt: DepotTrain; exit: 'E' | 'W'; mission: Mission; st: string | null; dir: Dir }[] = [];
+  private pending: { dt: DepotTrain; exit: 'E' | 'W'; mission: Mission; st: string | null; dir: Dir; keep: boolean }[] = [];
   private nextId = 1;
   private seq = { A: 101, T: 201 };
   private alertId = 1;
@@ -1274,7 +1276,7 @@ export class Sim {
           if (hd > 0 ? k >= at : k <= at) continue;
           const st = NET.st(order[k]);
           z.push({
-            kind: 'reverse', x: st.x, y: st.y, label: '掉頭直去',
+            kind: 'reverse', x: st.x, y: st.y, label: '掉頭直去', minor: true,
             exec: () => {
               this.orderClear(tr, np.e, false);
               if (tr.mission === 'clear') {
@@ -1327,16 +1329,18 @@ export class Sim {
         exec: () => this.dispatch(dt, 'W', 'service', null),
       });
     }
-    if (this.feat.rescue) {
+    if (this.feat.dispatch || this.feat.rescue) {
+      // Drop on any station of the line: the train runs there non-stop. To a crowded
+      // station it is a relief train (one trip, then back to the depot); otherwise it
+      // simply starts its service from there.
       for (const st of NET.stations) {
         if (!st.stop[dt.line] || st.rate[dt.line] <= 0) continue;
-        if (this.feat.rescue !== '*' && !this.feat.rescue.includes(st.id)) continue;
+        if (this.suspended.has(st.id)) continue;
         const need = this.pressure(st.id, dt.line);
-        if (this.feat.rescue === '*' && need.p < 0.45) continue;
-        if (this.suspended.has(st.id) || need.p <= 0) continue;
+        const relief = need.p >= 0.45;
         z.push({
-          kind: 'rescue', x: st.x, y: st.y, label: '空車救場',
-          exec: () => this.dispatch(dt, st.c < NET.ch.D0 && st.cl === 'M' ? 'E' : 'W', 'rescue', st.id, need.dir),
+          kind: 'rescue', x: st.x, y: st.y, label: relief ? '空車救場' : '飛站直達', minor: !relief,
+          exec: () => this.dispatch(dt, st.c < NET.ch.D0 && st.cl === 'M' ? 'E' : 'W', 'rescue', st.id, need.dir, !relief),
         });
       }
     }
@@ -1359,10 +1363,10 @@ export class Sim {
     return p[0] >= p[1] ? { dir: 0, p: p[0] } : { dir: 1, p: p[1] };
   }
 
-  dispatch(dt: DepotTrain, exit: 'E' | 'W', mission: Mission, st: string | null, dir: Dir = 0) {
+  dispatch(dt: DepotTrain, exit: 'E' | 'W', mission: Mission, st: string | null, dir: Dir = 0, keep = false) {
     if (dt.out) return;
     dt.out = true;
-    this.pending.push({ dt, exit, mission, st, dir });
+    this.pending.push({ dt, exit, mission, st, dir, keep });
     this.sfx.push('chime');
     this.hintDone++;
   }
@@ -1389,6 +1393,7 @@ export class Sim {
       tr.empty = p.mission === 'rescue';
       tr.goalSt = p.st;
       tr.goalDir = p.dir;
+      tr.keep = p.keep;
       this.setRoute(tr, route);
       stub.occ.push({ train: tr, lo: 0, hi: stub.len });
       return;
