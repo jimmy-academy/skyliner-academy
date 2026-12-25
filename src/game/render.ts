@@ -966,8 +966,10 @@ export class Renderer {
       const tw = ctx.measureText(st.name).width;
       const bars = (st.rate.A > 0 ? 1 : 0) + (st.rate.T > 0 ? 1 : 0);
       const bh = 3.6;
-      const bw = Math.max(26, tw);
-      const boxH = fs + 3 + bars * (bh + 2.4);
+      const rowH = 10.5; // one row per line: waiting count + gauge
+      const numW = 20;
+      const bw = Math.max(numW + 4 + 26, tw);
+      const boxH = fs + 3 + bars * rowH;
       let x0: number;
       let y0: number;
       if (Math.abs(ux) > 0.55) {
@@ -989,18 +991,32 @@ export class Renderer {
         if (st.rate[ln] <= 0) continue;
         const cap = PLAT_CAP[ln] * (st.term ? 1.3 : 1);
         const f = sim.crowd[st.id][ln] / cap;
-        rr(ctx, x0, by, bw, bh, bh / 2);
+        const tone = f > 1 ? `rgba(255,96,110,${0.75 + 0.25 * pulse})` : f > 0.75 ? COL.warn : ln === 'A' ? COL.Alite : COL.Tlite;
+        // number of passengers waiting for this line
+        ctx.font = `700 9.5px ${MONO}`;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = 'rgba(6,12,24,0.9)';
+        const num = String(Math.round(sim.crowd[st.id][ln]));
+        ctx.strokeText(num, x0 + numW, by + rowH / 2 + 0.5);
+        ctx.fillStyle = tone;
+        ctx.fillText(num, x0 + numW, by + rowH / 2 + 0.5);
+        const gx = x0 + numW + 4;
+        const gw = bw - numW - 4;
+        const gy = by + (rowH - bh) / 2;
+        rr(ctx, gx, gy, gw, bh, bh / 2);
         ctx.fillStyle = 'rgba(6,12,24,0.75)';
         ctx.fill();
-        rr(ctx, x0 + 0.5, by + 0.5, bw - 1, bh - 1, bh / 2);
+        rr(ctx, gx + 0.5, gy + 0.5, gw - 1, bh - 1, bh / 2);
         ctx.fillStyle = 'rgba(255,255,255,0.14)';
         ctx.fill();
         if (f > 0.02) {
-          rr(ctx, x0 + 0.5, by + 0.5, Math.max(bh - 1, (bw - 1) * clamp(f, 0, 1)), bh - 1, bh / 2);
+          rr(ctx, gx + 0.5, gy + 0.5, Math.max(bh - 1, (gw - 1) * clamp(f, 0, 1)), bh - 1, bh / 2);
           ctx.fillStyle = f > 1 ? `rgba(255,77,94,${0.7 + 0.3 * pulse})` : f > 0.75 ? COL.warn : ln === 'A' ? COL.A : COL.T;
           ctx.fill();
         }
-        by += bh + 2.4;
+        by += rowH;
       }
 
       // platform screen door incident
