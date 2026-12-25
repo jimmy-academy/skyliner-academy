@@ -1,0 +1,1397 @@
+// Operations simulation: trains on the track graph with ATP (automatic
+// braking behind trains, red signals, junction locking), passengers,
+// incidents and the player's commands. DOM-free and deterministic.
+
+import { NET, Edge, Node, Station, Line, Signal, Points, TRAIN_LEN } from './network';
+import { rng } from './geom';
+
+export interface Trav {
+  e: Edge;
+  d: 1 | -1;
+}
+
+export type Mission = 'service' | 'rescue' | 'turnback' | 'depot' | 'clear';
+export type TState = 'run' | 'dwell' | 'clearing' | 'cleared' | 'pause';
+
+export interface Car {
+  x: number;
+  y: number;
+  a: number;
+}
+
+export interface Train {
+  id: number;
+  code: string;
+  line: Line;
+  route: Trav[];
+  ri: number;
+  hs: number;
+  ti: number;
+  ts: number;
+  claim: number;
+  v: number;
+  load: number;
+  cap: number;
+  mission: Mission;
+  state: TState;
+  empty: boolean;
+  goalSt: string | null;
+  autoDepot: boolean;
+  oneTrip: boolean;
+  rescueEdge: Edge | null;
+  shortWork: boolean;
+  wrong: boolean;
+  served: Edge | null;
+  dwellEdge: Edge | null;
+  dwellT: number;
+  turn: boolean;
+  pauseT: number;
+  clearT: number;
+  fault: 0 | 1 | 2;
+  alarm: 0 | 1 | 2;
+  alarmT: number;
+  blockedT: number;
+  reason: string;
+  tokens: Set<Node>;
+  blocks: Set<string>;
+  ptsDone: Set<string>;
+  throatDone: boolean;
+  cars: Car[];
+  x: number;
+  y: number;
+  hx: number;
+  hy: number;
+  ha: number;
+  gone: boolean;
+  misrouted: boolean;
+}
+
+export interface DepotTrain {
+  code: string;
+  line: Line;
+  readyAt: number;
+  out: boolean;
+  slot: number;
+}
+
+export interface Feat {
+  dispatch?: boolean;
+  rescue?: string[] | '*';
+  signals?: string[];
+  withdraw?: boolean;
+  turnback?: boolean;
+  points?: boolean;
+  depotLocked?: boolean;
+}
+
+export interface Hint {
+  kind: 'drag' | 'tap';
+  from?: { x: number; y: number };
+  to: { x: number; y: number };
+}
+
+export interface LevelDef {
+  id: string;
+  num: number;
+  special?: string;
+  title: string;
+  brief: string;
+  dur: number;
+  run: { A: number; T: number };
+  depot: { A: number; T: number };
+  posA?: string[];
+  posT?: string[];
+  feat: Feat;
+  demand: (t: number) => number;
+  prio?: number;
+  stars: [number, number, number];
+  script: (s: Sim) => void;
+  hint?: (s: Sim) => Hint | null;
+}
+
+export interface Zone {
+  kind: 'dispatch' | 'rescue' | 'clear' | 'depot' | 'turnback' | 'single';
+  x: number;
+  y: number;
+  label: string;
+  exec: () => void;
+  route?: Trav[] | null;
+}
+
+export interface TapTarget {
+  kind: 'signal' | 'alarm' | 'psd' | 'points';
+  x: number;
+  y: number;
+  exec: () => void;
+}
+
+interface Block {
+  cap: number;
+  dirEx: boolean;
+  holders: Map<Train, number>;
+  queue: { tr: Train; at: number; ready: boolean }[];
+}
+
+interface PlanOpts {
+  line: Line;
+  wrong?: Set<Edge> | null;
+  ignoreClosed?: boolean;
+  ban?: Edge | null;
+  dyn?: Train | null;
+}
+
+export interface Fx {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  t: number;
+}
+
+const BR = 0.13; // service braking (km/s²)
+const ACC = 0.075;
+const GAP = 0.13; // stopping gap behind another train
+const SPEED: Record<Line, number> = { A: 0.44, T: 0.31 };
+const CAP: Record<Line, number> = { A: 170, T: 250 };
+export const PLAT_CAP: Record<Line, number> = { A: 110, T: 130 };
+const CARS = 4;
+const CAR_LEN = 0.11;
+const CAR_GAP = 0.02;
+
+/** Shared Lantau Link track, where express priority matters. */
+const LINK = new Set<Edge>(NET.edges.filter((e) => /^(DN|UP)(\d+|_SUN)$/.test(e.name)));
+
+const POS_A = ['HOK_ap-', 'AD_KOW', 'AD_TSY', 'BD_AIR', 'AWE_ap-', 'BU_AIR', 'AU_TSY', 'AU_KOW'];
+const POS_T = [
+  'HOK_dp', 'TD_KOW', 'TD_OLY', 'TD_NAC', 'TD_LAK', 'TD_TSY', 'DN_SUN', 'TUC_ap-',
+  'UP_SUN', 'TU_TSY', 'TU_LAK', 'TU_NAC', 'TU_OLY', 'TU_KOW',
+];
+
+export class Sim {
+  level: LevelDef;
+  t = 0;
+  dur: number;
+  done = false;
+  delivered = 0;
+  penalty = 0;
+  misroutes = 0;
+  trains: Train[] = [];
+  depot: DepotTrain[] = [];
+  crowd: Record<string, { A: number; T: number }> = {};
+  over: Record<string, { A: boolean; T: boolean }> = {};
+  psd: Record<string, { state: 'fault' | 'repair'; t: number }> = {};
+  suspended = new Set<string>();
+  rateMul: Record<string, number> = {};
+  blockMap = new Map<string, Block>();
+  feat: Feat;
+  wind = false;
+  closures = new Set<'bridgeDN' | 'bridgeUP' | 'lakDN'>();
+  alertMsg: { id: number; text: string; tone: 'info' | 'warn' | 'good' } | null = null;
+  sfx: string[] = [];
+  fx: Fx[] = [];
+  incoming: { st: string; line: Line; at: number; lead: number }[] = [];
+  pen = { over: 0, prio: 0, incident: 0, misroute: 0 };
+  hint: Hint | null = null;
+  hintDone = 0;
+  rand: () => number;
+  private events: { t: number; fn: () => void }[] = [];
+  private surges: { st: string; line: Line; rate: number; until: number }[] = [];
+  private pending: { dt: DepotTrain; exit: 'E' | 'W'; mission: Mission; st: string | null }[] = [];
+  private nextId = 1;
+  private seq = { A: 101, T: 201 };
+  private alertId = 1;
+  private overAlertAt: Record<string, number> = {};
+  private hintT = 0;
+
+  constructor(level: LevelDef) {
+    this.level = level;
+    this.dur = level.dur;
+    this.feat = level.feat;
+    this.rand = rng(level.num * 7919 + 17);
+    // reset network state
+    for (const e of NET.edges) {
+      e.closed = false;
+      e.occ = [];
+      e.blocks = e.baseBlocks.slice();
+      e.slow = e.kind === 'X' || e.kind === 'D' ? 0.62 : e.term ? 0.6 : 1;
+      if (e.signal) e.signal.red = false;
+    }
+    for (const n of NET.nodes) n.token = null;
+    for (const p of NET.points) p.set = p.id === 'P_KOW' ? 1 : 1;
+    for (const e of NET.edges) for (const b of e.blocks) this.block(b);
+    for (const s of NET.stations) {
+      this.crowd[s.id] = { A: 0, T: 0 };
+      this.over[s.id] = { A: false, T: false };
+      this.rateMul[s.id] = 1;
+    }
+    for (let i = 0; i < level.depot.A; i++) this.depot.push(this.newDepot('A'));
+    for (let i = 0; i < level.depot.T; i++) this.depot.push(this.newDepot('T'));
+    level.script(this);
+    this.events.sort((a, b) => a.t - b.t);
+    this.placeFleet('A', level.run.A, level.posA || POS_A);
+    this.placeFleet('T', level.run.T, level.posT || POS_T);
+    // seed a little crowd so stations are alive from the first second
+    for (const s of NET.stations) {
+      if (this.suspended.has(s.id)) continue;
+      this.crowd[s.id].A = s.rate.A * 14 * level.demand(0);
+      this.crowd[s.id].T = s.rate.T * 14 * level.demand(0);
+    }
+    this.rebuildOcc();
+    for (const tr of this.trains) this.pose(tr);
+  }
+
+  // ------------------------------------------------------------ scripting
+
+  at(t: number, fn: () => void) {
+    let i = this.events.length;
+    while (i > 0 && this.events[i - 1].t > t) i--;
+    this.events.splice(i, 0, { t, fn });
+  }
+
+  /** Announce a crowd wave `lead` seconds ahead, then let it arrive. */
+  wave(st: string, line: Line, amount: number, dur: number, lead: number, text: string) {
+    this.incoming.push({ st, line, at: this.t + lead, lead });
+    this.alert(text, 'warn');
+    this.at(this.t + lead, () => this.surge(st, line, amount, dur));
+  }
+
+  alert(text: string, tone: 'info' | 'warn' | 'good' = 'info') {
+    this.alertMsg = { id: this.alertId++, text, tone };
+    this.sfx.push(tone === 'warn' ? 'alert' : tone === 'good' ? 'good' : 'ping');
+  }
+
+  surge(st: string, line: Line, amount: number, dur: number) {
+    this.surges.push({ st, line, rate: amount / dur, until: this.t + dur });
+  }
+
+  setWind(on: boolean) {
+    this.wind = on;
+    this.block('WIND_DN');
+    this.block('WIND_UP');
+    for (const e of NET.sets.windDN) this.toggleBlock(e, 'WIND_DN', on);
+    for (const e of NET.sets.windUP) this.toggleBlock(e, 'WIND_UP', on);
+    for (const e of [...NET.sets.windDN, ...NET.sets.windUP]) if (e.kind === 'S') e.slow = on ? 0.38 : 1;
+  }
+
+  setClosed(which: 'bridgeDN' | 'bridgeUP' | 'lakDN', closed: boolean) {
+    if (closed) this.closures.add(which);
+    else this.closures.delete(which);
+    for (const e of NET.sets[which]) e.closed = closed;
+    if (!closed) for (const tr of this.trains) tr.shortWork = false;
+  }
+
+  get bridgeShut() {
+    return this.closures.has('bridgeDN') && this.closures.has('bridgeUP');
+  }
+
+  private toggleBlock(e: Edge, b: string, on: boolean) {
+    const i = e.blocks.indexOf(b);
+    if (on && i < 0) e.blocks.push(b);
+    if (!on && i >= 0) e.blocks.splice(i, 1);
+  }
+
+  private block(name: string): Block {
+    let b = this.blockMap.get(name);
+    if (!b) {
+      const sl = name.startsWith('SL_');
+      b = { cap: sl ? Infinity : 1, dirEx: sl, holders: new Map(), queue: [] };
+      this.blockMap.set(name, b);
+    }
+    return b;
+  }
+
+  // ------------------------------------------------------------ incidents
+
+  private pickTrain(line: Line | null, ok: (t: Train) => boolean): Train | null {
+    const c = this.trains.filter(
+      (t) => t.mission === 'service' && !t.fault && !t.alarm && !t.gone && (!line || t.line === line) && ok(t),
+    );
+    return c.length ? c[Math.floor(this.rand() * c.length)] : null;
+  }
+
+  faultRandom(line: Line | null = null) {
+    const tr = this.pickTrain(line, (t) => {
+      const e = t.route[t.ri].e;
+      return !e.term && e.blocks.length === 0 && this.nextPlatforms(t).length > 0;
+    });
+    if (!tr) return;
+    tr.fault = 1;
+    this.alert(`${tr.code} 列車故障 — 拖到下一站清客`, 'warn');
+  }
+
+  alarmRandom() {
+    const tr = this.pickTrain(null, (t) => !t.route[t.ri].e.term && t.load > 10);
+    if (!tr) return;
+    tr.alarm = 1;
+    this.alert(`${tr.code} 乘客緊急掣 — 點擊處理`, 'warn');
+  }
+
+  psdFault(st: string) {
+    if (this.psd[st]) return;
+    this.psd[st] = { state: 'fault', t: 0 };
+    this.alert(`${NET.st(st).name}站月台幕門故障 — 點擊搶修`, 'warn');
+  }
+
+  // ------------------------------------------------------------ fleet
+
+  private newDepot(line: Line): DepotTrain {
+    return { code: `${line}${this.seq[line]++}`, line, readyAt: 0, out: false, slot: this.freeSlot(line) };
+  }
+
+  private freeSlot(line: Line): number {
+    const used = new Set(this.depot.filter((d) => d.line === line).map((d) => d.slot));
+    let i = 0;
+    while (used.has(i)) i++;
+    return i;
+  }
+
+  slotPos(dt: DepotTrain) {
+    const sl = NET.slots[dt.line];
+    return sl[dt.slot % sl.length];
+  }
+
+  private placeFleet(line: Line, n: number, pos: string[]) {
+    for (let i = 0; i < n; i++) {
+      let name = pos[Math.floor((i * pos.length) / n)];
+      let d: 1 | -1 = 1;
+      if (name.endsWith('-')) {
+        d = -1;
+        name = name.slice(0, -1);
+      }
+      const e = NET.E(name);
+      const tr = this.mkTrain(line, `${line}${this.seq[line]++}`, [{ e, d }], e.term ? TRAIN_LEN + 0.05 : e.len - 0.04);
+      if (e.term) tr.served = e;
+      tr.load = Math.round(CAP[line] * (0.15 + this.rand() * 0.2));
+      this.planService(tr);
+    }
+  }
+
+  private mkTrain(line: Line, code: string, route: Trav[], hs: number): Train {
+    const tr: Train = {
+      id: this.nextId++, code, line, route, ri: route.length - 1, hs, ti: 0, ts: 0, claim: route.length - 1,
+      v: 0, load: 0, cap: CAP[line], mission: 'service', state: 'run', empty: false, goalSt: null,
+      autoDepot: false, oneTrip: false, rescueEdge: null, shortWork: false, wrong: false, served: null,
+      dwellEdge: null, dwellT: 0, turn: false, pauseT: 0, clearT: 0, fault: 0, alarm: 0, alarmT: 0,
+      blockedT: 0, reason: '', tokens: new Set(), blocks: new Set(), ptsDone: new Set(), throatDone: false,
+      cars: [], x: 0, y: 0, hx: 0, hy: 0, ha: 0, gone: false, misrouted: false,
+    };
+    for (let i = 0; i < CARS; i++) tr.cars.push({ x: 0, y: 0, a: 0 });
+    this.tail(tr);
+    for (let i = tr.ti; i <= tr.ri; i++) {
+      for (const b of route[i].e.blocks) {
+        this.block(b).holders.set(tr, route[i].e.sense * route[i].d);
+        tr.blocks.add(b);
+      }
+    }
+    this.trains.push(tr);
+    return tr;
+  }
+
+  // ------------------------------------------------------------ planning
+
+  plan(start: Trav, goal: (e: Edge) => boolean, o: PlanOpts): Trav[] | null {
+    if (goal(start.e)) return [start];
+    const N = NET.edges.length * 2;
+    const dist = new Float64Array(N).fill(Infinity);
+    const prev = new Int32Array(N).fill(-1);
+    const done = new Uint8Array(N);
+    const key = (e: Edge, d: number) => e.id * 2 + (d > 0 ? 1 : 0);
+    const s0 = key(start.e, start.d);
+    dist[s0] = 0;
+    for (;;) {
+      let u = -1;
+      let best = Infinity;
+      for (let i = 0; i < N; i++) if (!done[i] && dist[i] < best) { best = dist[i]; u = i; }
+      if (u < 0) return null;
+      done[u] = 1;
+      const e = NET.edges[u >> 1];
+      const d = u & 1 ? 1 : -1;
+      if (u !== s0 && goal(e)) {
+        const out: Trav[] = [];
+        for (let c = u; c >= 0; c = prev[c]) out.push({ e: NET.edges[c >> 1], d: c & 1 ? 1 : -1 });
+        return out.reverse();
+      }
+      const nd = d > 0 ? e.to : e.from;
+      const ex = d > 0 ? e.t1.x : -e.t0.x;
+      const ey = d > 0 ? e.t1.y : -e.t0.y;
+      for (const x of nd.edges) {
+        if (x === e || x === o.ban) continue;
+        if (x.closed && !o.ignoreClosed) continue;
+        for (const dx of [1, -1] as const) {
+          if ((dx > 0 ? x.from : x.to) !== nd) continue;
+          if (dx < 0 && !(x.bidir || (o.wrong && o.wrong.has(x)))) continue;
+          const ix = dx > 0 ? x.t0.x : -x.t1.x;
+          const iy = dx > 0 ? x.t0.y : -x.t1.y;
+          if (ex * ix + ey * iy < 0.5) continue;
+          let c = x.len;
+          if ((x.kind === 'A' && o.line === 'T') || (x.kind === 'T' && o.line === 'A')) c *= 4;
+          if (x.siding) c *= 6;
+          if (x.term) {
+            if (x.station!.id === 'HOK' && x.name.endsWith('ap') !== (o.line === 'A')) c += 0.5;
+            if (o.dyn) for (const b of x.blocks) for (const h of this.block(b).holders.keys()) if (h !== o.dyn) c += 2.5;
+          }
+          const v = key(x, dx);
+          if (dist[u] + c < dist[v]) {
+            dist[v] = dist[u] + c;
+            prev[v] = u;
+          }
+        }
+      }
+    }
+  }
+
+  private cur(tr: Train): Trav {
+    return tr.route[tr.ri];
+  }
+
+  private heading(tr: Train): number {
+    const c = this.cur(tr);
+    return c.e.sense * c.d;
+  }
+
+  private setRoute(tr: Train, p: Trav[], from = tr.ri) {
+    tr.route = tr.route.slice(0, from + 1).concat(p.slice(1));
+    tr.claim = Math.min(tr.claim, Math.max(from, tr.ri));
+    tr.throatDone = false;
+    this.release(tr);
+  }
+
+  private serviceGoals(tr: Train, heading: number): string[] {
+    return heading > 0 ? (tr.line === 'A' ? ['AWE', 'TUC'] : ['TUC', 'AWE']) : ['HOK'];
+  }
+
+  private planService(tr: Train) {
+    const cur = this.cur(tr);
+    const hd = this.heading(tr);
+    if (tr.shortWork && this.bridgeShut && hd > 0) {
+      const p = this.plan(cur, (e) => e.siding, { line: tr.line, ignoreClosed: true });
+      if (p) {
+        tr.mission = 'turnback';
+        this.setRoute(tr, p);
+        return;
+      }
+    }
+    tr.mission = 'service';
+    for (const g of this.serviceGoals(tr, hd)) {
+      const p = this.plan(cur, (e) => e.term && e.station!.id === g, { line: tr.line, ignoreClosed: true });
+      if (p) {
+        this.setRoute(tr, p);
+        return;
+      }
+    }
+  }
+
+  private planDepot(tr: Train) {
+    const cur = this.cur(tr);
+    const o: PlanOpts = { line: tr.line };
+    const isDepot = (e: Edge) => !!e.depot;
+    const direct = this.plan(cur, isDepot, o);
+    if (direct) {
+      this.setRoute(tr, direct);
+      return;
+    }
+    let best: Trav[] | null = null;
+    let bl = Infinity;
+    const len = (p: Trav[]) => p.reduce((a, q) => a + q.e.len, 0);
+    for (const g of [(e: Edge) => e.siding, (e: Edge) => e.term]) {
+      const p1 = this.plan(cur, g, o);
+      if (!p1 || p1.length < 2) continue;
+      const last = p1[p1.length - 1];
+      const p2 = this.plan({ e: last.e, d: -last.d as 1 | -1 }, isDepot, o);
+      if (!p2) continue;
+      const tot = len(p1) + len(p2);
+      if (tot < bl) {
+        bl = tot;
+        best = p1;
+      }
+    }
+    if (best) this.setRoute(tr, best);
+    else {
+      // nothing reachable right now (e.g. closure): carry on to the terminus ahead
+      const p = this.plan(cur, (e) => e.term, { line: tr.line, ignoreClosed: true });
+      if (p) this.setRoute(tr, p);
+    }
+  }
+
+  private planMission(tr: Train) {
+    if (tr.mission === 'depot') this.planDepot(tr);
+    else {
+      if (tr.mission === 'turnback') tr.mission = 'service';
+      this.planService(tr);
+    }
+  }
+
+  // ------------------------------------------------------------ geometry
+
+  private tail(tr: Train) {
+    let rem = TRAIN_LEN;
+    let i = tr.ri;
+    let s = tr.hs;
+    for (;;) {
+      if (s >= rem) {
+        tr.ti = i;
+        tr.ts = s - rem;
+        return;
+      }
+      rem -= s;
+      if (i === 0) {
+        tr.ti = 0;
+        tr.ts = 0;
+        return;
+      }
+      i--;
+      s = tr.route[i].e.len;
+    }
+  }
+
+  private back(tr: Train, dist: number, out: { x: number; y: number }) {
+    let i = tr.ri;
+    let s = tr.hs - dist;
+    while (s < 0 && i > 0) {
+      i--;
+      s += tr.route[i].e.len;
+    }
+    if (s < 0) s = 0;
+    const q = tr.route[i];
+    q.e.poly.at(q.d > 0 ? s : q.e.len - s, out);
+  }
+
+  private pose(tr: Train) {
+    const a = { x: 0, y: 0 };
+    const b = { x: 0, y: 0 };
+    for (let k = 0; k < CARS; k++) {
+      const f = k * (CAR_LEN + CAR_GAP);
+      this.back(tr, f, a);
+      this.back(tr, f + CAR_LEN, b);
+      const c = tr.cars[k];
+      c.x = (a.x + b.x) / 2;
+      c.y = (a.y + b.y) / 2;
+      c.a = Math.atan2(a.y - b.y, a.x - b.x);
+      if (k === 0) {
+        tr.hx = a.x;
+        tr.hy = a.y;
+        tr.ha = c.a;
+      }
+    }
+    this.back(tr, TRAIN_LEN / 2, a);
+    tr.x = a.x;
+    tr.y = a.y;
+  }
+
+  private rebuildOcc() {
+    for (const e of NET.edges) e.occ.length = 0;
+    for (const tr of this.trains) {
+      if (tr.gone) continue;
+      for (let i = tr.ti; i <= tr.ri; i++) {
+        const q = tr.route[i];
+        const a = i === tr.ti ? tr.ts : 0;
+        const b = i === tr.ri ? tr.hs : q.e.len;
+        q.e.occ.push(q.d > 0 ? { train: tr, lo: a, hi: b } : { train: tr, lo: q.e.len - b, hi: q.e.len - a });
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ interlocking
+
+  private tryClaim(tr: Train, i: number): boolean {
+    const q = tr.route[i];
+    const p = tr.route[i - 1];
+    const nd = p.d > 0 ? p.e.to : p.e.from;
+    const dir = q.e.sense * q.d;
+    // a train only going as far as the turnback siding never reaches the bridge
+    const skipWind = tr.mission === 'turnback';
+    const tokenBusy = nd.junction && !!nd.token && nd.token !== tr;
+    let busy = tokenBusy ? 1 : 0;
+    const need: { blk: Block; free: boolean }[] = [];
+    for (const b of q.e.blocks) {
+      if (tr.blocks.has(b) || (skipWind && b.startsWith('WIND'))) continue;
+      const blk = this.block(b);
+      let free = blk.holders.size < blk.cap;
+      if (free && blk.dirEx) for (const h of blk.holders.values()) if (h !== dir) free = false;
+      if (!free) busy++;
+      need.push({ blk, free });
+    }
+    // first come, first served: join each block's queue and respect whoever is ahead
+    let ok = busy === 0;
+    for (const n of need) {
+      const qu = n.blk.queue;
+      while (qu.length && this.t - qu[0].at > 1) qu.shift();
+      let me = qu.find((w) => w.tr === tr);
+      if (!me) {
+        me = { tr, at: this.t, ready: false };
+        qu.push(me);
+      }
+      me.at = this.t;
+      me.ready = busy - (n.free ? 0 : 1) === 0;
+      const head = qu.find((w) => w.ready || w.tr === tr);
+      if (head && head.tr !== tr) ok = false;
+    }
+    if (!ok) return false;
+    if (nd.junction) {
+      nd.token = tr;
+      tr.tokens.add(nd);
+    }
+    for (const b of q.e.blocks) {
+      if (tr.blocks.has(b) || (skipWind && b.startsWith('WIND'))) continue;
+      const blk = this.block(b);
+      blk.holders.set(tr, dir);
+      tr.blocks.add(b);
+      const k = blk.queue.findIndex((w) => w.tr === tr);
+      if (k >= 0) blk.queue.splice(k, 1);
+    }
+    return true;
+  }
+
+  private release(tr: Train) {
+    const hi = Math.min(tr.claim, tr.route.length - 1);
+    for (const b of tr.blocks) {
+      let need = false;
+      for (let i = tr.ti; i <= hi && !need; i++) if (tr.route[i].e.blocks.includes(b)) need = true;
+      if (!need) {
+        tr.blocks.delete(b);
+        this.block(b).holders.delete(tr);
+      }
+    }
+    for (const nd of tr.tokens) {
+      let need = false;
+      for (let i = tr.ti + 1; i <= hi && !need; i++) {
+        const p = tr.route[i - 1];
+        if ((p.d > 0 ? p.e.to : p.e.from) === nd) need = true;
+      }
+      if (!need) {
+        tr.tokens.delete(nd);
+        if (nd.token === tr) nd.token = null;
+      }
+    }
+  }
+
+  private freeAll(tr: Train) {
+    for (const b of tr.blocks) this.block(b).holders.delete(tr);
+    for (const nd of tr.tokens) if (nd.token === tr) nd.token = null;
+    tr.blocks.clear();
+    tr.tokens.clear();
+  }
+
+  // ------------------------------------------------------------ movement
+
+  sigOn(s: Signal): boolean {
+    return !!this.feat.signals && this.feat.signals.includes(s.id);
+  }
+
+  private patternStop(tr: Train, st: Station): boolean {
+    return st.stop[tr.line];
+  }
+
+  private shouldStop(tr: Train, e: Edge): boolean {
+    if (e === tr.served) return false;
+    if (tr.empty) return false;
+    const st = e.station!;
+    if (tr.alarm === 1) return true;
+    const p = this.psd[st.id];
+    if (p && p.state === 'repair' && !e.term) return false;
+    return this.patternStop(tr, st);
+  }
+
+  private vlim(tr: Train, e: Edge): number {
+    let v = SPEED[tr.line] * e.slow;
+    if (tr.fault === 1) v *= tr.mission === 'clear' ? 0.62 : 0.4;
+    if (tr.wrong && !e.station) v *= 0.85;
+    return v;
+  }
+
+  private limit(tr: Train): { d: number; reason: string; edge: Edge | null; vcap: number } {
+    const R = tr.route;
+    let dist = -tr.hs;
+    let d = Infinity;
+    let reason = '';
+    let edge: Edge | null = null;
+    let vcap = Infinity;
+    const brake = (tr.v * tr.v) / (2 * BR);
+    const claimRange = brake + 0.45;
+    const look = brake + 1.3;
+    // a closed section ahead is known well in advance, so the train waits at the last platform
+    if (this.closures.size) {
+      let far = -tr.hs;
+      for (let i = tr.ri; i < R.length && far < 18; i++) {
+        if (i > tr.ri && R[i].e.closed) {
+          d = this.holdPoint(tr, i, far);
+          reason = 'closed';
+          edge = R[i].e;
+          break;
+        }
+        far += R[i].e.len;
+      }
+    }
+    for (let i = tr.ri; i < R.length; i++) {
+      const e = R[i].e;
+      const dir = R[i].d;
+      const L = e.len;
+      const start = dist;
+      if (i > tr.ri) {
+        if (start > look) break;
+        if (e.closed) break;
+        if (i > tr.claim) {
+          if (start - 0.03 >= d - 1e-6 || start > claimRange) break;
+          if (this.tryClaim(tr, i)) tr.claim = i;
+          else {
+            d = start - 0.03;
+            reason = 'block';
+            edge = e;
+            break;
+          }
+        }
+        const vl = this.vlim(tr, e);
+        vcap = Math.min(vcap, Math.sqrt(vl * vl + 2 * BR * Math.max(0, start)));
+      }
+      for (const oc of e.occ) {
+        if (oc.train === tr) continue;
+        let lo = oc.lo;
+        let hi = oc.hi;
+        if (dir < 0) {
+          const a = L - hi;
+          hi = L - lo;
+          lo = a;
+        }
+        if (i === tr.ri) {
+          if (hi <= tr.hs + 1e-6) continue;
+          if (lo < tr.hs) lo = tr.hs;
+        }
+        const dd = dist + lo - GAP;
+        if (dd < d) {
+          d = dd;
+          reason = 'train';
+          edge = e;
+        }
+      }
+      if (i === R.length - 1) {
+        const dd = dist + L - 0.04;
+        if (dd < d) {
+          d = dd;
+          reason = 'end';
+          edge = e;
+        }
+      } else if (e.station && this.shouldStop(tr, e)) {
+        const sp = L - 0.04;
+        if (!(i === tr.ri && tr.hs > sp + 0.03)) {
+          const dd = dist + sp;
+          if (dd < d) {
+            d = dd;
+            reason = 'station';
+            edge = e;
+          }
+        }
+      }
+      if (dir === 1 && e.signal && e.signal.red && this.sigOn(e.signal)) {
+        const dd = dist + L - 0.03;
+        if (dd < d && dd > -0.05) {
+          d = dd;
+          reason = 'signal';
+          edge = e;
+        }
+      }
+      dist += L;
+    }
+    return { d, reason, edge, vcap };
+  }
+
+  /** Where to wait for a closed section: the last platform before it. */
+  private holdPoint(tr: Train, i: number, start: number): number {
+    let dist = start;
+    for (let p = i - 1; p >= tr.ri; p--) {
+      const e = tr.route[p].e;
+      dist -= e.len;
+      if (e.station) {
+        const sp = e.len - 0.04;
+        if (p > tr.ri || tr.hs <= sp + 0.03) return dist + sp;
+        break;
+      }
+    }
+    return start - 0.03;
+  }
+
+  private reverse(tr: Train) {
+    const occ = tr.route.slice(tr.ti, tr.ri + 1);
+    const headLen = occ[occ.length - 1].e.len;
+    const tailLen = occ[0].e.len;
+    const nr = occ.reverse().map((q) => ({ e: q.e, d: -q.d as 1 | -1 }));
+    const nts = headLen - tr.hs;
+    const nhs = tailLen - tr.ts;
+    tr.route = nr;
+    tr.ri = nr.length - 1;
+    tr.hs = nhs;
+    tr.ti = 0;
+    tr.ts = nts;
+    tr.claim = tr.ri;
+    tr.ptsDone.clear();
+    tr.wrong = false;
+    this.tail(tr);
+    this.release(tr);
+  }
+
+  private stepTrain(tr: Train, dt: number) {
+    if (tr.alarm === 2) {
+      tr.alarmT -= dt;
+      if (tr.alarmT <= 0) {
+        tr.alarm = 0;
+        this.sfx.push('good');
+      }
+    }
+    if (tr.state === 'dwell') {
+      this.dwell(tr, dt);
+      if (tr.state === 'dwell') return;
+    }
+    if (tr.state === 'clearing') {
+      tr.clearT += dt;
+      if (tr.clearT >= 4.5) {
+        const st = tr.route[tr.ri].e.station!;
+        this.crowd[st.id][tr.line] += tr.load * 0.8;
+        tr.load = 0;
+        tr.empty = true;
+        this.sfx.push('good');
+        if (tr.autoDepot) this.sendDepot(tr);
+        else {
+          tr.state = 'cleared';
+          this.alert(`${tr.code} 已清客 — 拖到小蠔灣車廠`, 'info');
+        }
+      }
+      return;
+    }
+    if (tr.state === 'cleared') return;
+    if (tr.state === 'pause') {
+      tr.pauseT -= dt;
+      if (tr.pauseT > 0) return;
+      tr.state = 'run';
+      this.reverse(tr);
+      this.planMission(tr);
+    }
+
+    if (this.feat.points) this.checkPoints(tr);
+    if (!tr.throatDone) this.checkThroat(tr);
+
+    const lim = this.limit(tr);
+    tr.reason = lim.reason;
+    const vmax = Math.min(this.vlim(tr, tr.route[tr.ri].e), lim.vcap);
+    const allow = lim.d > 0.004 ? Math.max(0.025, Math.sqrt(2 * BR * lim.d)) : 0;
+    const target = Math.min(vmax, allow);
+    if (tr.v < target) tr.v = Math.min(target, tr.v + ACC * dt);
+    else tr.v = Math.max(target, tr.v - BR * 1.7 * dt);
+
+    let adv = Math.min(tr.v * dt, Math.max(0, lim.d));
+    if (adv > 0) {
+      tr.hs += adv;
+      while (tr.hs > tr.route[tr.ri].e.len && tr.ri < tr.route.length - 1 && tr.ri < tr.claim) {
+        tr.hs -= tr.route[tr.ri].e.len;
+        tr.ri++;
+      }
+      const L = tr.route[tr.ri].e.len;
+      if (tr.hs > L) tr.hs = L;
+      this.tail(tr);
+      if (tr.ti > 6) {
+        const cut = tr.ti - 2;
+        tr.route.splice(0, cut);
+        tr.ri -= cut;
+        tr.ti -= cut;
+        tr.claim -= cut;
+      }
+      this.release(tr);
+    }
+
+    // priority tracking: an express crawling behind another train on shared track
+    const e = tr.route[tr.ri].e;
+    const held = (lim.reason === 'train' || lim.reason === 'block') && allow < vmax * 0.95;
+    if (held && tr.line === 'A' && LINK.has(e) && tr.mission === 'service') tr.blockedT += dt;
+    else tr.blockedT = Math.max(0, tr.blockedT - dt * 2);
+
+    if (tr.v < 0.03 && lim.d < 0.012) {
+      tr.v = 0;
+      if (lim.reason === 'station' && lim.edge === e) this.beginDwell(tr, e, false);
+      else if (lim.reason === 'end') this.arrive(tr);
+    }
+  }
+
+  private distToNode(tr: Train, j: number): number {
+    let d = -tr.hs;
+    for (let i = tr.ri; i <= j; i++) d += tr.route[i].e.len;
+    return d;
+  }
+
+  private checkPoints(tr: Train) {
+    for (const p of NET.points) {
+      if (tr.ptsDone.has(p.id)) continue;
+      for (let j = tr.ri; j < tr.route.length - 1 && j < tr.ri + 3; j++) {
+        const q = tr.route[j];
+        if ((q.d > 0 ? q.e.to : q.e.from) !== p.node || q.d < 0) continue;
+        if (this.distToNode(tr, j) > 0.55) break;
+        tr.ptsDone.add(p.id);
+        const chosen = p.opts[p.set];
+        const other = p.opts[p.set ? 0 : 1];
+        const wrong = (p.set === 0) !== (tr.line === 'A');
+        if (tr.route[j + 1].e !== chosen) {
+          const hd = q.e.sense * q.d;
+          let np: Trav[] | null = null;
+          for (const g of this.serviceGoals(tr, hd)) {
+            np = this.plan(q, (e) => e.term && e.station!.id === g, { line: tr.line, ignoreClosed: true, ban: other });
+            if (np) break;
+          }
+          if (np) this.setRoute(tr, np, j);
+        }
+        if (wrong && tr.mission === 'service') {
+          this.misroutes++;
+          this.pen.misroute += 150;
+          tr.misrouted = true;
+          this.alert(tr.line === 'T' ? `${tr.code} 東涌綫誤入機鐵軌！` : `${tr.code} 機場快綫誤入東涌綫軌！`, 'warn');
+          this.fx.push({ x: p.x, y: p.y, text: '誤入', color: '#ff5a6a', t: 0 });
+        } else if (tr.mission === 'service') {
+          this.fx.push({ x: p.x, y: p.y, text: '✓', color: '#5ef2a8', t: 0 });
+        }
+        break;
+      }
+    }
+  }
+
+  /** Pick the free terminal platform shortly before reaching the throat. */
+  private checkThroat(tr: Train) {
+    const last = tr.route[tr.route.length - 1].e;
+    if (!last.term || tr.route.length - 1 === tr.ri) return;
+    const rem = this.distToNode(tr, tr.route.length - 1);
+    if (rem > 2.0) return;
+    tr.throatDone = true;
+    if (rem < 1.3) return;
+    const st = last.station!.id;
+    const p = this.plan(this.cur(tr), (e) => e.term && e.station!.id === st, { line: tr.line, ignoreClosed: true, dyn: tr });
+    if (p && p[p.length - 1].e !== last) {
+      this.setRoute(tr, p);
+      tr.throatDone = true;
+    }
+  }
+
+  // ------------------------------------------------------------ stations
+
+  private remainingStops(tr: Train): number {
+    let n = 0;
+    for (let i = tr.ri; i < tr.route.length; i++) {
+      const e = tr.route[i].e;
+      if (e.station && (i === tr.route.length - 1 || this.patternStop(tr, e.station))) n++;
+    }
+    return n;
+  }
+
+  private beginDwell(tr: Train, e: Edge, turn: boolean) {
+    tr.state = 'dwell';
+    tr.dwellEdge = e;
+    tr.dwellT = 0;
+    tr.turn = turn;
+    const st = e.station!;
+    const pf = this.psd[st.id];
+    if (pf && pf.state === 'fault' && !e.term) return; // doors cannot open
+    if (!tr.empty && tr.load > 0) {
+      const rem = this.remainingStops(tr);
+      const frac = turn || rem <= 1 ? 1 : Math.min(0.75, 1.3 / rem);
+      const n = Math.round(tr.load * frac);
+      tr.load -= n;
+      this.delivered += n;
+      if (n >= 8) this.fx.push({ x: st.x, y: st.y, text: `+${n}`, color: tr.line === 'A' ? '#5fe6ee' : '#ffb866', t: 0 });
+    }
+  }
+
+  private dwell(tr: Train, dt: number) {
+    const e = tr.dwellEdge!;
+    const st = e.station!;
+    tr.v = 0;
+    tr.dwellT += dt;
+    const p = this.psd[st.id];
+    const slow = p && p.state === 'fault' && !e.term;
+    const lastTrip = tr.turn && tr.oneTrip && e !== tr.rescueEdge;
+    const canBoard = !tr.empty && tr.mission !== 'depot' && tr.alarm !== 1 && !lastTrip && !slow;
+    if (canBoard && st.stop[tr.line]) {
+      const c = this.crowd[st.id];
+      const n = Math.min(c[tr.line], tr.cap - tr.load, 60 * dt);
+      if (n > 0) {
+        c[tr.line] -= n;
+        tr.load += n;
+      }
+    }
+    if (tr.alarm === 1) return; // held until staff reset the alarm
+    const min = slow ? 9 : e.term ? 4.5 : 3.2;
+    const max = 8.5;
+    const more = canBoard && this.crowd[st.id][tr.line] > 1 && tr.load < tr.cap - 1;
+    if (tr.dwellT < min || (more && tr.dwellT < max)) return;
+    tr.served = e;
+    tr.state = 'run';
+    tr.dwellEdge = null;
+    if (tr.turn) {
+      tr.turn = false;
+      this.reverse(tr);
+      if (tr.oneTrip && e !== tr.rescueEdge) {
+        tr.mission = 'depot';
+        tr.empty = true;
+        tr.oneTrip = false;
+      }
+      this.planMission(tr);
+    }
+  }
+
+  private arrive(tr: Train) {
+    const e = tr.route[tr.ri].e;
+    if (e.depot) {
+      this.enterDepot(tr);
+      return;
+    }
+    if (e.siding) {
+      tr.state = 'pause';
+      tr.pauseT = 2.2;
+      return;
+    }
+    if (e.term) {
+      if (tr.mission === 'depot') {
+        tr.state = 'pause';
+        tr.pauseT = 2;
+        return;
+      }
+      if (tr.mission === 'rescue') this.intoService(tr, e);
+      if (tr.mission === 'clear') {
+        tr.state = 'clearing';
+        tr.clearT = 0;
+        return;
+      }
+      this.beginDwell(tr, e, true);
+      return;
+    }
+    if (e.station) {
+      if (tr.mission === 'rescue') {
+        this.intoService(tr, e);
+        this.planService(tr);
+        this.beginDwell(tr, e, false);
+        return;
+      }
+      if (tr.mission === 'clear') {
+        tr.state = 'clearing';
+        tr.clearT = 0;
+        return;
+      }
+    }
+    // stranded with no onward route: try again shortly
+    tr.state = 'pause';
+    tr.pauseT = 3;
+  }
+
+  private intoService(tr: Train, e: Edge) {
+    tr.mission = 'service';
+    tr.empty = false;
+    tr.oneTrip = true;
+    tr.rescueEdge = e;
+    this.sfx.push('chime');
+  }
+
+  private enterDepot(tr: Train) {
+    tr.gone = true;
+    this.freeAll(tr);
+    this.depot.push({ code: tr.code, line: tr.line, readyAt: tr.fault ? this.t + 25 : this.t + 4, out: false, slot: this.freeSlot(tr.line) });
+    this.sfx.push('good');
+  }
+
+  // ------------------------------------------------------------ player commands
+
+  private nextPlatforms(tr: Train): { e: Edge; i: number }[] {
+    const out: { e: Edge; i: number }[] = [];
+    let d = -tr.hs;
+    for (let i = tr.ri; i < tr.route.length && out.length < 2; i++) {
+      const e = tr.route[i].e;
+      if (e.station && e !== tr.served) {
+        const here = i === tr.ri && tr.v < 0.01 && Math.abs(tr.hs - (e.len - 0.04)) < 0.03;
+        const need = (tr.v * tr.v) / (2 * BR) + 0.02;
+        if (here || d + e.len - 0.04 >= need) out.push({ e, i });
+      }
+      d += e.len;
+    }
+    return out;
+  }
+
+  private orderClear(tr: Train, i: number, autoDepot: boolean) {
+    tr.route = tr.route.slice(0, i + 1);
+    tr.claim = Math.min(tr.claim, i);
+    tr.mission = 'clear';
+    tr.goalSt = tr.route[i].e.station!.id;
+    tr.autoDepot = autoDepot;
+    tr.oneTrip = false;
+    if (tr.state === 'dwell' && tr.dwellEdge !== tr.route[i].e) tr.state = 'run';
+    if (tr.state === 'dwell') {
+      tr.state = 'clearing';
+      tr.clearT = 0;
+    }
+    this.release(tr);
+    this.sfx.push('snap');
+  }
+
+  private sendDepot(tr: Train) {
+    tr.mission = 'depot';
+    tr.empty = true;
+    tr.state = 'run';
+    if (tr.fault) tr.fault = 2;
+    this.planDepot(tr);
+    this.sfx.push('chime');
+  }
+
+  private wrongSet(): Set<Edge> {
+    const s = new Set<Edge>();
+    if (this.closures.has('bridgeDN') && !this.closures.has('bridgeUP')) for (const e of NET.sets.wrongBridge) s.add(e);
+    if (this.closures.has('lakDN')) for (const e of NET.sets.wrongLak) s.add(e);
+    return s;
+  }
+
+  private singlePlan(tr: Train): Trav[] | null {
+    const ws = this.wrongSet();
+    if (!ws.size || tr.wrong) return null;
+    let blocked = false;
+    for (let i = tr.ri + 1; i < tr.route.length; i++) if (tr.route[i].e.closed) blocked = true;
+    if (!blocked) return null;
+    const last = tr.route[tr.route.length - 1].e;
+    return this.plan(this.cur(tr), (e) => e === last, { line: tr.line, wrong: ws });
+  }
+
+  /** Valid drop zones when the player drags a running train. */
+  trainZones(tr: Train): Zone[] {
+    const z: Zone[] = [];
+    if (tr.gone) return z;
+    if (tr.fault === 1 && tr.mission !== 'clear') {
+      for (const np of this.nextPlatforms(tr)) {
+        const st = np.e.station!;
+        z.push({ kind: 'clear', x: st.x, y: st.y, label: '清客', exec: () => this.orderClear(tr, np.i, false) });
+      }
+    }
+    if (tr.state === 'cleared') {
+      z.push({ kind: 'depot', x: NET.depotPos.x, y: NET.depotPos.y, label: '直飛回廠', exec: () => this.sendDepot(tr) });
+    } else if (this.feat.withdraw && tr.mission === 'service' && !tr.fault && !tr.alarm) {
+      const np = this.nextPlatforms(tr).find((q) => this.patternStop(tr, q.e.station!) || q.e.term);
+      if (np) z.push({ kind: 'depot', x: NET.depotPos.x, y: NET.depotPos.y, label: '回廠', exec: () => this.orderClear(tr, np.i, true) });
+    }
+    if (this.feat.turnback && tr.mission === 'service' && !tr.fault && (tr.line === 'T' || this.bridgeShut)) {
+      const p = this.plan(this.cur(tr), (e) => e.siding, { line: tr.line, ignoreClosed: true });
+      if (p && p.length > 1) {
+        const st = NET.st('TSY');
+        z.push({
+          kind: 'turnback', x: st.x, y: st.y, label: '青衣折返', route: p,
+          exec: () => {
+            tr.mission = 'turnback';
+            tr.shortWork = true;
+            this.setRoute(tr, p);
+            this.sfx.push('snap');
+          },
+        });
+      }
+    }
+    const sp = this.singlePlan(tr);
+    if (sp) {
+      const pos = this.closures.has('lakDN') && sp.some((q) => q.e.name === 'xL_a') ? NET.zoneSLLak : NET.zoneSLBridge;
+      z.push({
+        kind: 'single', x: pos.x, y: pos.y, label: '單線雙程', route: sp,
+        exec: () => {
+          tr.wrong = true;
+          this.setRoute(tr, sp);
+          this.sfx.push('snap');
+        },
+      });
+    }
+    return z;
+  }
+
+  /** Valid drop zones when the player drags a stabled train out of the depot. */
+  depotZones(dt: DepotTrain): Zone[] {
+    const z: Zone[] = [];
+    if (dt.out || dt.readyAt > this.t || this.feat.depotLocked) return z;
+    if (this.feat.dispatch) {
+      z.push({ kind: 'dispatch', x: NET.zoneUp.x, y: NET.zoneUp.y, label: '往香港', exec: () => this.dispatch(dt, 'E', 'service', null) });
+      z.push({
+        kind: 'dispatch', x: NET.zoneDn.x, y: NET.zoneDn.y, label: dt.line === 'A' ? '往機場' : '往東涌',
+        exec: () => this.dispatch(dt, 'W', 'service', null),
+      });
+    }
+    if (this.feat.rescue) {
+      for (const st of NET.stations) {
+        if (!st.stop[dt.line] || st.rate[dt.line] <= 0) continue;
+        if (this.feat.rescue !== '*' && !this.feat.rescue.includes(st.id)) continue;
+        if (this.feat.rescue === '*' && this.crowd[st.id][dt.line] < PLAT_CAP[dt.line] * 0.45) continue;
+        if (this.suspended.has(st.id)) continue;
+        z.push({
+          kind: 'rescue', x: st.x, y: st.y, label: '空車救場',
+          exec: () => this.dispatch(dt, st.c < NET.ch.D0 && st.cl === 'M' ? 'E' : 'W', 'rescue', st.id),
+        });
+      }
+    }
+    return z;
+  }
+
+  dispatch(dt: DepotTrain, exit: 'E' | 'W', mission: Mission, st: string | null) {
+    if (dt.out) return;
+    dt.out = true;
+    this.pending.push({ dt, exit, mission, st });
+    this.sfx.push('chime');
+    this.hintDone++;
+  }
+
+  private spawnPending() {
+    for (let k = 0; k < this.pending.length; k++) {
+      const p = this.pending[k];
+      const stub = NET.E(p.exit === 'E' ? 'shdE' : 'shdW');
+      const out = NET.E(p.exit === 'E' ? 'shdE_out' : 'shdW_out');
+      const inn = NET.E(p.exit === 'E' ? 'shdE_in' : 'shdW_in');
+      if (stub.occ.length || out.occ.length || inn.occ.length || stub.to.token) continue;
+      const start: Trav = { e: stub, d: 1 };
+      let route: Trav[] | null;
+      if (p.mission === 'rescue') route = this.plan(start, (e) => !!e.station && e.station.id === p.st, { line: p.dt.line, ignoreClosed: true });
+      else {
+        const goals = p.exit === 'E' ? ['HOK'] : p.dt.line === 'A' ? ['AWE'] : ['TUC'];
+        route = this.plan(start, (e) => e.term && e.station!.id === goals[0], { line: p.dt.line, ignoreClosed: true });
+      }
+      this.pending.splice(k, 1);
+      this.depot.splice(this.depot.indexOf(p.dt), 1);
+      if (!route) continue;
+      const tr = this.mkTrain(p.dt.line, p.dt.code, [start], stub.len - 0.03);
+      tr.mission = p.mission;
+      tr.empty = p.mission === 'rescue';
+      tr.goalSt = p.st;
+      this.setRoute(tr, route);
+      stub.occ.push({ train: tr, lo: 0, hi: stub.len });
+      return;
+    }
+  }
+
+  tapTargets(): TapTarget[] {
+    const out: TapTarget[] = [];
+    for (const s of NET.signals) {
+      if (!this.sigOn(s)) continue;
+      out.push({
+        kind: 'signal', x: s.x, y: s.y,
+        exec: () => {
+          s.red = !s.red;
+          this.sfx.push('snap');
+          this.hintDone++;
+        },
+      });
+    }
+    for (const tr of this.trains) {
+      if (tr.alarm !== 1 || tr.gone) continue;
+      out.push({
+        kind: 'alarm', x: tr.x, y: tr.y,
+        exec: () => {
+          tr.alarm = 2;
+          tr.alarmT = 3;
+          this.sfx.push('snap');
+        },
+      });
+    }
+    for (const id in this.psd) {
+      if (this.psd[id].state !== 'fault') continue;
+      const st = NET.st(id);
+      out.push({
+        kind: 'psd', x: st.x, y: st.y,
+        exec: () => {
+          this.psd[id] = { state: 'repair', t: 0 };
+          this.sfx.push('snap');
+        },
+      });
+    }
+    if (this.feat.points) {
+      for (const p of NET.points) {
+        out.push({
+          kind: 'points', x: p.x, y: p.y,
+          exec: () => {
+            p.set = p.set ? 0 : 1;
+            this.sfx.push('snap');
+          },
+        });
+      }
+    }
+    return out;
+  }
+
+  depotReady(line: Line): DepotTrain[] {
+    return this.depot.filter((d) => d.line === line && !d.out && d.readyAt <= this.t);
+  }
+
+  // ------------------------------------------------------------ main step
+
+  get score(): number {
+    return Math.max(0, Math.round(this.delivered - this.penalty));
+  }
+
+  get stars(): number {
+    const s = this.score;
+    const [a, b, c] = this.level.stars;
+    if (this.level.special === 'misroute' && this.misroutes > 0 && s >= c) return 2;
+    return s >= c ? 3 : s >= b ? 2 : s >= a ? 1 : 0;
+  }
+
+  step(dt: number) {
+    if (this.done) return;
+    this.t += dt;
+    while (this.events.length && this.events[0].t <= this.t) this.events.shift()!.fn();
+
+    // passengers arriving on platforms
+    const mul = this.level.demand(this.t);
+    for (const s of NET.stations) {
+      const c = this.crowd[s.id];
+      const m = mul * this.rateMul[s.id] * (this.suspended.has(s.id) ? 0.35 : 1);
+      c.A += s.rate.A * m * dt;
+      c.T += s.rate.T * m * dt;
+    }
+    for (let i = this.surges.length - 1; i >= 0; i--) {
+      const g = this.surges[i];
+      this.crowd[g.st][g.line] += g.rate * dt;
+      if (this.t >= g.until) this.surges.splice(i, 1);
+    }
+    for (const s of NET.stations) {
+      for (const ln of ['A', 'T'] as const) {
+        const cap = PLAT_CAP[ln] * (s.term ? 1.3 : 1);
+        const c = this.crowd[s.id];
+        if (c[ln] > cap * 8) c[ln] = cap * 8;
+        const ov = c[ln] > cap && !this.suspended.has(s.id);
+        this.over[s.id][ln] = ov;
+        if (ov) {
+          this.pen.over += 6 * dt;
+          const k = s.id + ln;
+          if (!this.overAlertAt[k] || this.t - this.overAlertAt[k] > 30) {
+            this.overAlertAt[k] = this.t;
+            this.alert(`${s.name}站月台迫爆！`, 'warn');
+          }
+        }
+      }
+    }
+
+    this.rebuildOcc();
+    for (const tr of this.trains) if (!tr.gone) this.stepTrain(tr, dt);
+    if (this.trains.some((t) => t.gone)) this.trains = this.trains.filter((t) => !t.gone);
+    this.rebuildOcc();
+    if (this.pending.length) this.spawnPending();
+    for (const tr of this.trains) this.pose(tr);
+
+    // incident timers & penalties
+    for (const id in this.psd) {
+      const p = this.psd[id];
+      p.t += dt;
+      if (p.state === 'repair' && p.t >= 9) {
+        delete this.psd[id];
+        this.alert(`${NET.st(id).name}站幕門修復`, 'good');
+      }
+    }
+    const prio = this.level.prio ?? 0.5;
+    for (const tr of this.trains) {
+      if (tr.blockedT > 1.2) this.pen.prio += prio * dt;
+      if (tr.alarm === 1 && tr.state === 'dwell') this.pen.incident += 1.5 * dt;
+      if (tr.fault === 1 && tr.mission !== 'clear') this.pen.incident += 1.2 * dt;
+    }
+    this.penalty = this.pen.over + this.pen.prio + this.pen.incident + this.pen.misroute;
+    while (this.incoming.length && this.incoming[0].at <= this.t) this.incoming.shift();
+
+    this.hintT -= dt;
+    if (this.level.hint && this.hintT <= 0) {
+      this.hintT = 0.4;
+      this.hint = this.level.hint(this);
+    }
+
+    if (this.t >= this.dur) {
+      this.done = true;
+      this.hint = null;
+    }
+  }
+}

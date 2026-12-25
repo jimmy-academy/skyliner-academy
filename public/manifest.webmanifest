@@ -1,0 +1,19 @@
+{
+  "name": "青衣車務控制中心：機場快綫＋東涌綫",
+  "short_name": "青衣OCC",
+  "description": "機場快綫＋東涌綫車務控制中心",
+  "lang": "zh-Hant-HK",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#060e1c",
+  "theme_color": "#060e1c",
+  "categories": ["games", "simulation"],
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

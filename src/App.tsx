@@ -1,0 +1,304 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Game, Hud } from './game/game';
+import { LEVELS } from './game/levels';
+import type { LevelDef, Sim } from './game/sim';
+import * as audio from './game/audio';
+
+interface Save {
+  stars: Record<string, number>;
+  best: Record<string, number>;
+  free: boolean;
+  muted: boolean;
+}
+
+const KEY = 'tsyocc.v1';
+const loadSave = (): Save => {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || '{}');
+    return { stars: s.stars || {}, best: s.best || {}, free: !!s.free, muted: !!s.muted };
+  } catch {
+    return { stars: {}, best: {}, free: false, muted: false };
+  }
+};
+const store = (s: Save) => {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* private mode */
+  }
+};
+
+const MAIN = LEVELS.filter((l) => !l.special);
+const SPECIAL = LEVELS.filter((l) => l.special);
+
+const unlocked = (lv: LevelDef, sv: Save): boolean => {
+  if (sv.free) return true;
+  if (lv.special) return (sv.stars.l5 || 0) >= 1;
+  if (lv.num === 1) return true;
+  return (sv.stars[`l${lv.num - 1}`] || 0) >= 1;
+};
+
+const fmt = (s: number) => {
+  const m = Math.floor(s / 60);
+  const r = Math.floor(s % 60);
+  return `${m}:${r < 10 ? '0' : ''}${r}`;
+};
+
+const Star = ({ on, size = 12 }: { on: boolean; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={on ? 'star on' : 'star'}>
+    <path d="M12 2.6l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.6 6.1 20.8l1.2-6.6L2.5 9.6l6.6-.9z" />
+  </svg>
+);
+
+const Icon = ({ d, fill }: { d: string; fill?: boolean }) => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill={fill ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d={d} />
+  </svg>
+);
+
+export default function App() {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const game = useRef<Game | null>(null);
+  const [save, setSave] = useState<Save>(loadSave);
+  const [screen, setScreen] = useState<'menu' | 'play' | 'result'>('menu');
+  const [sel, setSel] = useState<string>(() => {
+    const sv = loadSave();
+    const next = MAIN.find((l) => !(sv.stars[l.id] >= 1)) || MAIN[MAIN.length - 1];
+    return next.id;
+  });
+  const [level, setLevel] = useState<LevelDef | null>(null);
+  const [hud, setHud] = useState<Hud | null>(null);
+  const [result, setResult] = useState<{ stars: number; score: number; best: boolean; misroutes: number } | null>(null);
+  const saveRef = useRef(save);
+  saveRef.current = save;
+
+  useEffect(() => {
+    const g = new Game(canvas.current!);
+    game.current = g;
+    g.onHud = setHud;
+    audio.setMuted(saveRef.current.muted);
+    (window as unknown as { __game: Game }).__game = g;
+    return () => g.destroy();
+  }, []);
+
+  useEffect(() => {
+    const g = game.current;
+    if (!g) return;
+    g.onDone = (s: Sim) => {
+      const sv = saveRef.current;
+      const stars = s.stars;
+      const score = s.score;
+      const id = s.level.id;
+      const best = score > (sv.best[id] || 0);
+      const ns: Save = {
+        ...sv,
+        stars: { ...sv.stars, [id]: Math.max(sv.stars[id] || 0, stars) },
+        best: { ...sv.best, [id]: Math.max(sv.best[id] || 0, score) },
+      };
+      setSave(ns);
+      store(ns);
+      setResult({ stars, score, best, misroutes: s.misroutes });
+      setScreen('result');
+      audio.play(stars > 0 ? 'star' : 'fail');
+    };
+  }, []);
+
+  const start = useCallback((lv: LevelDef) => {
+    audio.unlock();
+    setLevel(lv);
+    setSel(lv.id);
+    setResult(null);
+    setScreen('play');
+    game.current?.startLevel(lv);
+    audio.play('chime');
+  }, []);
+
+  const openMenu = () => {
+    game.current?.setPaused(true);
+    setScreen('menu');
+  };
+
+  const resume = () => {
+    game.current?.setPaused(false);
+    setScreen('play');
+  };
+
+  const toggleMute = () => {
+    const ns = { ...save, muted: !save.muted };
+    setSave(ns);
+    store(ns);
+    audio.unlock();
+    audio.setMuted(ns.muted);
+  };
+
+  const toggleFree = () => {
+    const ns = { ...save, free: !save.free };
+    setSave(ns);
+    store(ns);
+  };
+
+  const g = game.current;
+  const cur = LEVELS.find((l) => l.id === sel)!;
+  // Live service rating: the score projected to the end of the shift, against the star goals.
+  const rate = (() => {
+    if (!hud) return { proj: 0, pos: () => 0 };
+    const [s1, , s3] = hud.goals;
+    const lo = s1 - (s3 - s1) * 0.55;
+    const hi = s3 + (s3 - s1) * 0.12;
+    const el = Math.max(25, hud.dur - hud.left);
+    return {
+      proj: (hud.score * hud.dur) / el,
+      pos: (v: number) => Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100)),
+    };
+  })();
+  const playing = screen === 'play' && hud && !hud.demo && level;
+  const inProgress = !!level && !!hud && !hud.demo && screen === 'menu' && hud.left > 0;
+  const nextLevel = level ? LEVELS.find((l) => l.num === level.num + 1) : null;
+
+  return (
+    <div className="app">
+      <canvas ref={canvas} className="map" />
+
+      {playing && (
+        <>
+          <div className="hud">
+            <div className="pill">
+              <button className="lv" onClick={openMenu} aria-label="選擇關卡">
+                {level.special ? '特' : `L${level.num}`}
+              </button>
+              <div className="goal" aria-label="服務評級">
+                <div className="track">
+                  <div className="fill" style={{ width: `${rate.pos(rate.proj)}%` }} />
+                  {hud.goals.map((gl, i) => (
+                    <span key={i} className={rate.proj >= gl ? 'tick on' : 'tick'} style={{ left: `${rate.pos(gl)}%` }}>
+                      <Star on={rate.proj >= gl} size={11} />
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className={hud.left < 30 ? 'time low' : 'time'}>{fmt(hud.left)}</div>
+              <button className="btn spd" onClick={() => g?.setSpeed(hud.speed === 3 ? 1 : hud.speed + 1)} aria-label="速度">
+                {hud.speed}x
+              </button>
+              <button className="btn" onClick={() => g?.setPaused(!hud.paused)} aria-label="暫停">
+                {hud.paused ? <Icon d="M7 4.5v15l12-7.5z" fill /> : <Icon d="M8 5v14M16 5v14" />}
+              </button>
+              <button className="btn" onClick={toggleMute} aria-label="音效">
+                {save.muted ? <Icon d="M4 9.5h3.5L12 5.5v13l-4.5-4H4zM16 9.5l5 5M21 9.5l-5 5" /> : <Icon d="M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4.2 4.2 0 010 6M18.3 6.5a8 8 0 010 11" />}
+              </button>
+            </div>
+            {hud.alert && (
+              <div key={hud.alert.id} className={`alert tone-${hud.alert.tone}`}>
+                {hud.alert.text}
+              </div>
+            )}
+          </div>
+          {hud.paused && (
+            <button className="paused" onClick={() => g?.setPaused(false)}>
+              已暫停 · 點擊繼續
+            </button>
+          )}
+          <button className="fit" onClick={() => g?.fit()} aria-label="顯示全綫">
+            <Icon d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+          </button>
+        </>
+      )}
+
+      {screen === 'menu' && (
+        <div className="scrim">
+          <div className="sheet">
+            <div className="head">
+              <div>
+                <h1>青衣車務控制中心</h1>
+                <p className="sub">
+                  <i className="dot a" />機場快綫<i className="dot t" />東涌綫
+                </p>
+              </div>
+              <button className={save.free ? 'free on' : 'free'} onClick={toggleFree}>
+                自由選關
+              </button>
+            </div>
+            <div className="grid">
+              {MAIN.map((l) => {
+                const open = unlocked(l, save);
+                return (
+                  <button key={l.id} disabled={!open} className={`chip${sel === l.id ? ' sel' : ''}${open ? '' : ' lock'}`} onClick={() => setSel(l.id)}>
+                    <b>{l.num}</b>
+                    <span className="stars">
+                      {[1, 2, 3].map((n) => (
+                        <Star key={n} on={(save.stars[l.id] || 0) >= n} size={9} />
+                      ))}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="specials">
+              {SPECIAL.map((l) => {
+                const open = unlocked(l, save);
+                return (
+                  <button key={l.id} disabled={!open} className={`sp${sel === l.id ? ' sel' : ''}${open ? '' : ' lock'}`} onClick={() => setSel(l.id)}>
+                    <b>{l.special === 'misroute' ? '誤入' : l.special}</b>
+                    <span className="stars">
+                      {[1, 2, 3].map((n) => (
+                        <Star key={n} on={(save.stars[l.id] || 0) >= n} size={9} />
+                      ))}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="info">
+              <h2>{cur.special ? cur.title : `第 ${cur.num} 關｜${cur.title}`}</h2>
+              <p>{unlocked(cur, save) ? cur.brief : cur.special ? '完成第 5 關後解鎖歷史特別關卡。' : '完成上一關後解鎖。'}</p>
+            </div>
+            <div className="actions">
+              {inProgress && (
+                <button className="ghost" onClick={resume}>
+                  繼續
+                </button>
+              )}
+              <button className="go" disabled={!unlocked(cur, save)} onClick={() => start(cur)}>
+                {inProgress && level?.id === cur.id ? '重新開始' : '開始當值'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {screen === 'result' && result && level && (
+        <div className="scrim">
+          <div className="sheet result">
+            <div className="big">
+              {[1, 2, 3].map((n) => (
+                <span key={n} className="pop" style={{ animationDelay: `${n * 0.16}s` }}>
+                  <Star on={result.stars >= n} size={46} />
+                </span>
+              ))}
+            </div>
+            <h2>{result.stars > 0 ? '當值完成' : '未達標'}</h2>
+            <p className="lvname">{level.special ? level.title : `第 ${level.num} 關｜${level.title}`}</p>
+            <div className="score">
+              <b>{result.score.toLocaleString()}</b>
+              <span>服務分{result.best ? ' · 新紀錄' : ''}</span>
+            </div>
+            {level.special === 'misroute' && <p className="note">{result.misroutes === 0 ? '零誤入' : `誤入 ${result.misroutes} 次`}</p>}
+            <div className="actions">
+              <button className="ghost" onClick={() => setScreen('menu')}>
+                關卡
+              </button>
+              <button className="ghost" onClick={() => start(level)}>
+                重試
+              </button>
+              {result.stars > 0 && nextLevel && (
+                <button className="go" onClick={() => start(nextLevel)}>
+                  下一關
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

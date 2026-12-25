@@ -1,0 +1,67 @@
+# 青衣車務控制中心：機場快綫＋東涌綫
+
+A full-screen, mobile-first PWA operations game set on Hong Kong's MTR Airport Express and Tung Chung Line.
+You run the control centre: drag trains out of Siu Ho Wan Depot, flip signals, clear faulty trains and keep
+platforms from overflowing — directly on a night map of the real line.
+
+Vite + React + TypeScript + HTML5 Canvas. No backend; progress is kept in `localStorage`.
+
+## Run
+
+```bash
+npm install
+npm run dev      # local dev server (also reachable from a phone on the same Wi-Fi)
+npm run build    # type-check + production build into dist/
+npm run preview  # serve the production build
+```
+
+## Put it on an iPhone
+
+A Home Screen install needs the built files on an HTTPS address.
+
+1. Push this repository to GitHub.
+2. In the repository: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. The included workflow (`.github/workflows/deploy.yml`) builds and publishes on every push to `main`.
+4. Open the published address in Safari → **Share → Add to Home Screen**.
+
+It then launches full-screen like a native app, in portrait (map turned so the airport is at the top) or
+landscape (north up), and works offline after the first load.
+
+## How to play
+
+| Action | How |
+| --- | --- |
+| Dispatch a train | Drag the teal (AEL) or orange (TCL) depot chip onto `往香港` / `往機場` / `往東涌` |
+| Empty rescue train (空車救場) | Drag a depot chip straight onto a crowded station |
+| Faulty train | Drag it to the next station (`清客`), then drag it to the depot (`直飛回廠`) |
+| Short turnback (青衣折返) | Drag a train onto Tsing Yi |
+| Single-line working (單線雙程) | Drag a waiting train onto the open track |
+| Hold / release | Tap a signal lamp |
+| Alarm, platform-door fault | Tap the pulsing icon |
+| Map | One finger pans, two fingers zoom, the corner button fits the whole line |
+
+Trains never collide: ATP brakes them behind the train ahead, red signals and locked junctions. You lose
+points for overflowing platforms, for expresses stuck behind stopping trains on the shared Lantau Link, and
+for incidents left unattended. The bar in the top pill is the star rating you are currently on course for.
+
+Ten levels unlock in order (levels 1–3 teach one mechanic each); three specials based on real incidents
+(1998, 2015, and the 2007/2015/2023 misroutes) unlock after level 5. `自由選關` on the level sheet opens everything.
+
+## Layout of the code
+
+```
+src/game/mapdata.ts   coastlines, relief, city lights, airport (lon/lat → km)
+src/game/network.ts   track graph: lanes, crossovers, termini, depot, signals
+src/game/sim.ts       trains, ATP + interlocking, passengers, incidents, commands
+src/game/levels.ts    the 10 levels and 3 specials
+src/game/render.ts    canvas renderer (cached night map + live layer)
+src/game/game.ts      camera, pointer input, frame loop
+src/game/audio.ts     procedural Web Audio effects
+src/App.tsx           glass HUD, level sheet, result card
+test/                 headless simulation: `npm run sim`, `npx tsx test/calibrate.ts`
+```
+
+`npm run sim` plays every level headlessly, once with no input and once with a simple reference bot, and
+reports scores and the longest time any train stood still — useful when tuning levels.
+
+This is an unofficial fan project and is not affiliated with MTR Corporation.
