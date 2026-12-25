@@ -1314,6 +1314,7 @@ export class Renderer {
       case 'clear': return COL.warn;
       case 'depot': return '#a9c4ff';
       case 'turnback': return COL.Tlite;
+      case 'reverse': return '#9fe8ff';
       default: return '#d7c8ff';
     }
   }
@@ -1341,7 +1342,9 @@ export class Renderer {
       const p = this.w2s(zn.x, zn.y);
       const hot = zn === d.hot;
       const col = this.zoneColor(zn, d.line);
-      const r = hot ? 30 : 21 + 3 * Math.sin(t * 5 + zn.x);
+      // stations a train can be dragged back to are many and close together: keep them small until chosen
+      const small = zn.kind === 'reverse' && !hot;
+      const r = hot ? 30 : small ? 13 + 1.5 * Math.sin(t * 5 + zn.x) : 21 + 3 * Math.sin(t * 5 + zn.x);
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = hot ? 0.9 : 0.5;
       ctx.drawImage(this.glow.W, p.x - r * 2, p.y - r * 2, r * 4, r * 4);
@@ -1418,6 +1421,7 @@ export class Renderer {
     for (const zn of d.zones) {
       const p = this.w2s(zn.x, zn.y);
       const hot = zn === d.hot;
+      if (zn.kind === 'reverse' && !hot) continue;
       this.badge(p.x, p.y - (hot ? 44 : 35), zn.label, this.zoneColor(zn, d.line), hot);
     }
   }

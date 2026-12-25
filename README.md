@@ -35,6 +35,7 @@ landscape (north up), and works offline after the first load.
 | Empty rescue train (空車救場) | Drag a depot chip straight onto a crowded station |
 | Faulty train | Drag it to the next station (`清客`), then drag it to the depot (`直飛回廠`) |
 | Short turnback (青衣折返) | Drag a train onto Tsing Yi |
+| Send a train back (掉頭直去) | Drag a running train onto a station behind it: it puts passengers off at the next station, reverses over the crossover and runs there empty (level 4 onwards, three at a time) |
 | Single-line working (單線雙程) | Drag a waiting train onto the open track |
 | Hold / release | Tap a signal lamp |
 | Alarm, platform-door fault | Tap the pulsing icon |

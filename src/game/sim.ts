@@ -37,6 +37,10 @@ export interface Train {
   empty: boolean;
   goalSt: string | null;
   goalDir: Dir;
+  /** where to run empty once the passengers are off (drag-back order) */
+  thenSt: string | null;
+  /** stays in service after an empty run instead of returning to the depot */
+  keep: boolean;
   autoDepot: boolean;
   oneTrip: boolean;
   rescueEdge: Edge | null;
@@ -82,6 +86,8 @@ export interface Feat {
   withdraw?: boolean;
   turnback?: boolean;
   points?: boolean;
+  /** a running train may be dragged back to a station behind it: it detrains, reverses and runs there empty */
+  control?: boolean;
   depotLocked?: boolean;
 }
 
@@ -111,7 +117,7 @@ export interface LevelDef {
 }
 
 export interface Zone {
-  kind: 'dispatch' | 'rescue' | 'clear' | 'depot' | 'turnback' | 'single';
+  kind: 'dispatch' | 'rescue' | 'clear' | 'depot' | 'turnback' | 'single' | 'reverse';
   x: number;
   y: number;
   label: string;
@@ -168,7 +174,13 @@ const CAR_LEN = 0.11;
 const CAR_GAP = 0.02;
 
 /** Shared Lantau Link track, where express priority matters. */
-const LINK = new Set<Edge>(NET.edges.filter((e) => /^(DN|UP)(\d+|_SUN)$/.test(e.name)));
+const LINK = new Set<Edge>(NET.edges.filter((e) => /^(DN|UP)(\d+a?|_SUN)$/.test(e.name)));
+
+/** Stations of each line in order from Hong Kong outwards. */
+const ORDER: Record<Line, string[]> = {
+  A: ['HOK', 'KOW', 'TSY', 'AIR', 'AWE'],
+  T: ['HOK', 'KOW', 'OLY', 'NAC', 'LAK', 'TSY', 'SUN', 'TUC'],
+};
 
 const POS_A = ['HOK_ap-', 'AD_KOW', 'AD_TSY', 'BD_AIR', 'AWE_ap-', 'BU_AIR', 'AU_TSY', 'AU_KOW'];
 const POS_T = [
@@ -381,7 +393,7 @@ export class Sim {
   private mkTrain(line: Line, code: string, route: Trav[], hs: number): Train {
     const tr: Train = {
       id: this.nextId++, code, line, route, ri: route.length - 1, hs, ti: 0, ts: 0, claim: route.length - 1,
-      v: 0, load: 0, cap: CAP[line], mission: 'service', state: 'run', empty: false, goalSt: null, goalDir: 0,
+      v: 0, load: 0, cap: CAP[line], mission: 'service', state: 'run', empty: false, goalSt: null, goalDir: 0, thenSt: null, keep: false,
       autoDepot: false, oneTrip: false, rescueEdge: null, shortWork: false, wrong: false, served: null,
       dwellEdge: null, dwellT: 0, turn: false, pauseT: 0, clearT: 0, fault: 0, alarm: 0, alarmT: 0,
       blockedT: 0, reason: '', tokens: new Set(), blocks: new Set(), ptsDone: new Set(), throatDone: false,
@@ -524,7 +536,21 @@ export class Sim {
   }
 
   private planRescue(tr: Train) {
-    const p = this.routeVia(this.cur(tr), this.platformGoal(tr.goalSt!, tr.goalDir), { line: tr.line, ignoreClosed: true });
+    const cur = this.cur(tr);
+    const goal = this.platformGoal(tr.goalSt!, tr.goalDir);
+    const o: PlanOpts = { line: tr.line, ignoreClosed: true };
+    const len = (p: Trav[]) => p.reduce((a, q) => a + q.e.len, 0);
+    // standing in a platform with a crossover behind it (or at a buffer stop): reverse on the spot
+    if (tr.v < 0.01 && (cur.e.turn || cur.e.term)) {
+      const back = this.plan({ e: cur.e, d: -cur.d as 1 | -1 }, goal, o);
+      const fwd = this.plan(cur, goal, o);
+      if (back && (!fwd || len(back) < len(fwd))) {
+        this.reverse(tr);
+        this.setRoute(tr, back);
+        return;
+      }
+    }
+    const p = this.routeVia(cur, goal, o);
     if (p) this.setRoute(tr, p);
   }
 
@@ -759,6 +785,22 @@ export class Sim {
         if (e.closed) break;
         if (i > tr.claim) {
           if (start - 0.03 >= d - 1e-6 || start > claimRange) break;
+          // Never lock a junction that a train standing just beyond it leaves no room to clear:
+          // that train may need the junction itself to reverse out.
+          let room = Infinity;
+          for (const oc of e.occ) {
+            if (oc.train === tr) continue;
+            room = Math.min(room, dir > 0 ? oc.lo : L - oc.hi);
+          }
+          if (room < GAP + 0.25) {
+            const dd = Math.min(start - 0.03, start + room - GAP);
+            if (dd < d) {
+              d = dd;
+              reason = 'train';
+              edge = e;
+            }
+            break;
+          }
           if (this.tryClaim(tr, i)) tr.claim = i;
           else {
             d = start - 0.03;
@@ -869,17 +911,27 @@ export class Sim {
     }
     if (tr.state === 'clearing') {
       tr.clearT += dt;
-      if (tr.clearT >= 4.5) {
+      if (tr.clearT >= (tr.thenSt ? 3 : 4.5)) {
         const st = tr.route[tr.ri].e.station!;
         const here = tr.route[tr.ri];
         // detrained passengers wait for the next train the same way; at a terminus they have arrived
         if (here.e.term) this.delivered += tr.load;
-        else this.crowd[st.id][tr.line][dirOf(this.heading(tr))] += tr.load * 0.8;
+        else this.crowd[st.id][tr.line][dirOf(this.heading(tr))] += tr.load;
         tr.load = 0;
         tr.empty = true;
+        tr.served = here.e;
         this.sfx.push('good');
         if (tr.autoDepot) this.sendDepot(tr);
-        else {
+        else if (tr.thenSt) {
+          // drag-back order: turn round and run empty to the chosen station
+          tr.mission = 'rescue';
+          tr.goalSt = tr.thenSt;
+          tr.thenSt = null;
+          tr.keep = true;
+          tr.state = 'run';
+          this.planRescue(tr);
+          this.sfx.push('chime');
+        } else {
           tr.state = 'cleared';
           this.alert(`${tr.code} 已清客 — 拖到小蠔灣車廠`, 'info');
         }
@@ -1115,7 +1167,8 @@ export class Sim {
   private intoService(tr: Train, e: Edge) {
     tr.mission = 'service';
     tr.empty = false;
-    tr.oneTrip = true;
+    tr.oneTrip = !tr.keep;
+    tr.keep = false;
     tr.rescueEdge = e;
     this.sfx.push('chime');
   }
@@ -1144,7 +1197,11 @@ export class Sim {
     return out;
   }
 
-  private orderClear(tr: Train, i: number, autoDepot: boolean) {
+  private orderClear(tr: Train, at: Edge, autoDepot: boolean) {
+    // look the platform up again: the train may have moved on since the order was offered
+    let i = -1;
+    for (let q = tr.ri; q < tr.route.length && i < 0; q++) if (tr.route[q].e === at) i = q;
+    if (i < 0 || tr.gone || tr.mission === 'clear' || (i === tr.ri && tr.served === at)) return;
     tr.route = tr.route.slice(0, i + 1);
     tr.claim = Math.min(tr.claim, i);
     tr.mission = 'clear';
@@ -1161,6 +1218,7 @@ export class Sim {
   }
 
   private sendDepot(tr: Train) {
+    if (tr.gone) return;
     tr.mission = 'depot';
     tr.empty = true;
     tr.state = 'run';
@@ -1193,14 +1251,40 @@ export class Sim {
     if (tr.fault === 1 && tr.mission !== 'clear') {
       for (const np of this.nextPlatforms(tr)) {
         const st = np.e.station!;
-        z.push({ kind: 'clear', x: st.x, y: st.y, label: '清客', exec: () => this.orderClear(tr, np.i, false) });
+        z.push({ kind: 'clear', x: st.x, y: st.y, label: '清客', exec: () => this.orderClear(tr, np.e, false) });
       }
     }
     if (tr.state === 'cleared') {
       z.push({ kind: 'depot', x: NET.depotPos.x, y: NET.depotPos.y, label: '直飛回廠', exec: () => this.sendDepot(tr) });
     } else if (this.feat.withdraw && tr.mission === 'service' && !tr.fault && !tr.alarm) {
       const np = this.nextPlatforms(tr).find((q) => this.patternStop(tr, q.e.station!) || q.e.term);
-      if (np) z.push({ kind: 'depot', x: NET.depotPos.x, y: NET.depotPos.y, label: '回廠', exec: () => this.orderClear(tr, np.i, true) });
+      if (np) z.push({ kind: 'depot', x: NET.depotPos.x, y: NET.depotPos.y, label: '回廠', exec: () => this.orderClear(tr, np.e, true) });
+    }
+    if (this.feat.control && tr.mission === 'service' && tr.state !== 'cleared' && !tr.fault && !tr.alarm && !tr.empty) {
+      // Drag back: put passengers off at the next station, reverse there and run empty to a station behind.
+      const hd = this.heading(tr);
+      const order = ORDER[tr.line];
+      const np = this.nextPlatforms(tr).find((q) => q.e.term || (q.e.station!.stop[tr.line] && q.e.station!.rate[tr.line] > 0));
+      const at = np ? order.indexOf(np.e.station!.id) : -1;
+      // at most three such moves at once: more empty trains weaving back would jam the line
+      const busy = this.trains.filter((q) => (q.mission === 'clear' && q.thenSt) || (q.mission === 'rescue' && q.keep)).length;
+      if (np && at >= 0 && busy < 3 && (np.e.turn || np.e.term)) {
+        const dir: Dir = hd > 0 ? 0 : 1;
+        for (let k = 0; k < order.length; k++) {
+          if (hd > 0 ? k >= at : k <= at) continue;
+          const st = NET.st(order[k]);
+          z.push({
+            kind: 'reverse', x: st.x, y: st.y, label: '掉頭直去',
+            exec: () => {
+              this.orderClear(tr, np.e, false);
+              if (tr.mission === 'clear') {
+                tr.thenSt = st.id;
+                tr.goalDir = dir;
+              }
+            },
+          });
+        }
+      }
     }
     if (this.feat.turnback && tr.mission === 'service' && !tr.fault && (tr.line === 'T' || this.bridgeShut)) {
       const p = this.plan(this.cur(tr), (e) => e.siding, { line: tr.line, ignoreClosed: true });

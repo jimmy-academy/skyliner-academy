@@ -74,6 +74,8 @@ export interface Edge {
   flyover: boolean;
   off: number;
   signal: Signal | null;
+  /** platform only: the crossover a train takes after reversing here */
+  turn: Edge | null;
   occ: Occ[];
   t0: Pt;
   t1: Pt;
@@ -219,7 +221,7 @@ function build() {
       kind: o.kind || 'S', sense, bidir: !!o.bidir,
       blocks: (o.blocks || []).slice(), baseBlocks: (o.blocks || []).slice(),
       station: null, term: !!o.term, siding: !!o.siding, depot: o.depot || null,
-      closed: false, flyover: !!o.flyover, off, signal: null, occ: [],
+      closed: false, flyover: !!o.flyover, off, signal: null, turn: null, occ: [],
       t0: poly.tan(0), t1: poly.tan(poly.len), slow: 1,
     };
     if (o.station) e.station = stMap.get(o.station)!;
@@ -455,6 +457,57 @@ function build() {
   const shed: Pt[] = [...lanePts(YO - 1.45 * U * 0.4, D0 + 1.25, D1 - 1.25), ...lanePts(YO - 1.45 * U * 5.6, D1 - 1.25, D0 + 1.25)];
 
   const names = (a: string[]) => a.map(E);
+  const sets: Record<'bridgeDN' | 'bridgeUP' | 'windDN' | 'windUP' | 'wrongBridge' | 'lakDN' | 'wrongLak', Edge[]> = {
+      bridgeDN: names(['DN4']),
+      bridgeUP: names(['UP6']),
+      windDN: names(['TD12', 'tsyMrgA', 'DN0', 'DN1', 'DN2', 'DN3', 'DN4', 'DN5']),
+      windUP: names(['UP4', 'UP5', 'UP6', 'UP7', 'UP8']),
+      wrongBridge: names(['UP6']),
+      lakDN: names(['TD10']),
+      wrongLak: names(['TU2', 'TU_TSY', 'TU0', 'UP10', 'UP9', 'UP8']),
+  };
+
+  // ---------------------------------------------------------- reversing crossovers
+  // Behind every through station a trailing crossover lets a train that has
+  // reversed in the platform regain the correct track for the way back.
+  /** Split the first part off a lane piece so a junction can sit at chainage c. */
+  const splitHead = (e: Edge, cl: 'M' | 'B', off: number, c: number) => {
+    const nd = node(cl, off, c);
+    const s0 = e.poly.nearest(nd);
+    const cum = e.poly.cum;
+    const headPts = [...e.poly.pts.filter((_, q) => cum[q] < s0 - 1e-4), { x: nd.x, y: nd.y }];
+    const tailPts = [{ x: nd.x, y: nd.y }, ...e.poly.pts.filter((_, q) => cum[q] > s0 + 1e-4)];
+    const head = mkEdge(e.name + 'a', e.from, nd, headPts, e.sense, e.off, { kind: e.kind, bidir: e.bidir, blocks: e.baseBlocks });
+    e.from.edges.splice(e.from.edges.indexOf(e), 1);
+    e.from = nd;
+    nd.edges.push(e);
+    e.poly = new Poly(tailPts);
+    e.len = e.poly.len;
+    e.t0 = e.poly.tan(0);
+    e.t1 = e.poly.tan(e.len);
+    for (const list of Object.values(sets)) if (list.includes(e)) list.push(head);
+  };
+  const RX = 0.36;
+  const turnX = (st: string, cl: 'M' | 'B', c: number, platDn: string, platUp: string, upPiece: string, dnPiece: string) => {
+    splitHead(E(upPiece), cl, -U, c - PL - RX);
+    E(platDn).turn = conn(`${st}_rd`, cl, U, c - PL, -U, c - PL - RX);
+    splitHead(E(dnPiece), cl, U, c + PL + RX);
+    E(platUp).turn = conn(`${st}_ru`, cl, -U, c + PL, U, c + PL + RX);
+  };
+  turnX('KOW', 'M', k, 'TD_KOW', 'TU_KOW', 'TU12', 'TD2');
+  turnX('OLY', 'M', o, 'TD_OLY', 'TU_OLY', 'TU10', 'TD4');
+  turnX('NAC', 'M', n, 'TD_NAC', 'TU_NAC', 'TU8', 'TD6');
+  turnX('TSY', 'M', t, 'TD_TSY', 'TU_TSY', 'TU2', 'TD12');
+  turnX('SUN', 'M', s, 'DN_SUN', 'UP_SUN', 'UP4', 'DN8');
+  turnX('AIR', 'B', bA, 'BD_AIR', 'BU_AIR', 'BU2', 'BD2');
+  // Lai King: the outbound side is taken by the existing crossover, so the second one sits beyond it.
+  splitHead(E('TU6'), 'M', -U, l - PL - RX);
+  E('TD_LAK').turn = conn('LAK_rd', 'M', U, l - PL, -U, l - PL - RX);
+  splitHead(E('TD10'), 'M', U, cL2 + 0.3);
+  E('TU_LAK').turn = conn('LAK_ru', 'M', -U, l + PL, U, cL2 + 0.3, { blocks: ['XLAK'] });
+  setBlock('XLAK', ['xL_a']);
+  for (const nd of nodes) nd.junction = nd.edges.length >= 3;
+
   return {
     M, B, nodes, edges, stations, signals, points, E,
     st: (id: string) => stMap.get(id)!,
@@ -474,15 +527,7 @@ function build() {
     zoneDn: M.off(wA + 0.55, U),
     zoneSLBridge: M.off((c1b + c2) / 2, -U),
     zoneSLLak: M.off((cL2 + t - PL) / 2, -U),
-    sets: {
-      bridgeDN: names(['DN4']),
-      bridgeUP: names(['UP6']),
-      windDN: names(['TD12', 'tsyMrgA', 'DN0', 'DN1', 'DN2', 'DN3', 'DN4', 'DN5']),
-      windUP: names(['UP4', 'UP5', 'UP6', 'UP7', 'UP8']),
-      wrongBridge: names(['UP6']),
-      lakDN: names(['TD10']),
-      wrongLak: names(['TU2', 'TU_TSY', 'TU0', 'UP10', 'UP9', 'UP8']),
-    },
+    sets,
   };
 }
 
