@@ -20,6 +20,9 @@ export interface Hud {
 
 type Cand = { kind: 'train'; train: Train; zones: Zone[] } | { kind: 'depot'; dt: DepotTrain; zones: Zone[] };
 
+/** A press that landed on something which cannot be dragged at the moment, and why. */
+let refused: string | null = null;
+
 const DEMO: LevelDef = {
   id: 'demo', num: 0, title: '', brief: '', dur: 1e9, run: { A: 5, T: 7 }, depot: { A: 4, T: 5 },
   feat: {}, demand: () => 0.9, stars: [1, 2, 3], script: () => {},
@@ -223,6 +226,7 @@ export class Game {
   }
 
   private pick(x: number, y: number): Cand | null {
+    refused = null;
     if (this.demo || this.sim.done) return null;
     const near: { d: number; c: () => Cand | null }[] = [];
     for (const tr of this.sim.trains) {
@@ -258,6 +262,17 @@ export class Game {
     for (const n of near) {
       const c = n.c();
       if (c) return c;
+    }
+    // nothing draggable under the finger: remember why, in case the player tries to drag
+    refused = null;
+    let bd = 26;
+    for (const tr of this.sim.trains) {
+      const a = this.r.w2s(tr.x, tr.y);
+      const d = Math.hypot(a.x - x, a.y - y);
+      if (d < bd) {
+        bd = d;
+        refused = this.sim.whyNot(tr);
+      }
     }
     return null;
   }
@@ -310,6 +325,10 @@ export class Game {
     if (!pr) return;
     if (!pr.moved && Math.hypot(p.x - pr.x, p.y - pr.y) > 7) {
       pr.moved = true;
+      if (!pr.cand && refused) {
+        this.sim.alert(refused, 'info');
+        refused = null;
+      }
       if (pr.cand) {
         this.beginDrag(pr.cand, p.x, p.y);
         return;

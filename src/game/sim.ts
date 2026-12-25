@@ -1332,6 +1332,18 @@ export class Sim {
     return this.plan(this.cur(tr), (e) => e === last, { line: tr.serve, wrong: ws });
   }
 
+  /** Why a train offers no drop targets right now (shown when the player tries to drag it). */
+  whyNot(tr: Train): string {
+    if (tr.alarm) return `${tr.code}：先點擊處理緊急掣`;
+    if (tr.mission === 'depot') return `${tr.code} 正回廠，唔可以改派`;
+    if (tr.mission === 'clear') return `${tr.code} 正前往下一站清客`;
+    if (tr.mission === 'rescue' || tr.empty) return `${tr.code} 空車行駛中，到站後先可以改派`;
+    if (tr.mission === 'turnback') return `${tr.code} 正青衣折返`;
+    const busy = this.trains.filter((q) => (q.mission === 'clear' && q.thenSt) || (q.mission === 'rescue' && q.keep)).length;
+    if (busy >= 3) return '已有三列車掉頭中，等一列完成先';
+    return `${tr.code} 而家冇得掉頭`;
+  }
+
   /** Valid drop zones when the player drags a running train. */
   trainZones(tr: Train): Zone[] {
     const z: Zone[] = [];
@@ -1371,7 +1383,9 @@ export class Sim {
       const at = np ? order.indexOf(np.e.station!.id) : -1;
       // at most three such moves at once: more empty trains weaving back would jam the line
       const busy = this.trains.filter((q) => (q.mission === 'clear' && q.thenSt) || (q.mission === 'rescue' && q.keep)).length;
-      if (np && at >= 0 && busy < 3 && (np.e.turn || np.e.term)) {
+      // Where there is no crossover behind the next station the train turns at the nearest
+      // siding or terminus instead: slower, but any train in service can be sent back.
+      if (np && at >= 0 && busy < 3) {
         const dir: Dir = hd > 0 ? 0 : 1;
         for (let k = 0; k < order.length; k++) {
           if (hd > 0 ? k >= at : k <= at) continue;
