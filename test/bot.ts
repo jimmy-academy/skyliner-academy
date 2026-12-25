@@ -78,8 +78,10 @@ export function bot(s: Sim) {
     const z = s.depotZones(d);
     if (!z.length) continue;
     const rescue = z
-      .filter((q) => q.kind === 'rescue' && !q.minor)
+      .filter((q) => q.kind === 'rescue' && !q.minor && !!s.feat.rescue)
       .map((q) => ({ q, st: NET.stations.find((x) => x.x === q.x && x.y === q.y)! }))
+      // keep relief trains for the stations the level is about
+      .filter(({ st }) => !Array.isArray(s.feat.rescue) || s.feat.rescue.includes(st.id))
       .filter(({ st }) => {
         return s.pressure(st.id, d.line).p > 0.75 && s.t - (lastRescue[st.id + d.line] || -99) > 7;
       })
