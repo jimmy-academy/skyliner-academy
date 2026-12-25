@@ -80,6 +80,10 @@ export interface Edge {
   t0: Pt;
   t1: Pt;
   slow: number;
+  /** lane pieces only: centre-line and chainage of the from / to ends */
+  cl?: 'M' | 'B';
+  ca?: number;
+  cb?: number;
 }
 
 export interface Station {
@@ -238,7 +242,11 @@ function build() {
     const n = Math.max(2, Math.ceil(Math.abs(c1 - c0) / 0.03));
     const pts: Pt[] = [];
     for (let i = 0; i <= n; i++) pts.push(CL[cl].off(c0 + ((c1 - c0) * i) / n, off));
-    return mkEdge(name, node(cl, off, c0), node(cl, off, c1), pts, c1 > c0 ? 1 : -1, off, o);
+    const e = mkEdge(name, node(cl, off, c0), node(cl, off, c1), pts, c1 > c0 ? 1 : -1, off, o);
+    e.cl = cl;
+    e.ca = c0;
+    e.cb = c1;
+    return e;
   };
 
   const curve = (cl: 'M' | 'B', o0: number, c0: number, o1: number, c1: number): Pt[] => {
@@ -284,9 +292,9 @@ function build() {
   // times the Airport Express (about 210,000 against 36,000 journeys a day).
   addSt('HOK', '香港', 'M', h, 1, U, 0.5, 1.3, true);
   addSt('KOW', '九龍', 'M', k, -1, 3 * U, 0.35, 0.9);
-  addSt('OLY', '奧運', 'M', o, 1, U, 0, 0.8); // name on the harbour side: Kowloon and Nam Cheong take the other
-  addSt('NAC', '南昌', 'M', n, -1, U, 0, 1.0);
-  addSt('LAK', '荔景', 'M', l, -1, U, 0, 0.7);
+  addSt('OLY', '奧運', 'M', o, 1, 3 * U, 0, 0.8); // name on the harbour side: Kowloon and Nam Cheong take the other
+  addSt('NAC', '南昌', 'M', n, -1, 3 * U, 0, 1.0);
+  addSt('LAK', '荔景', 'M', l, -1, 3 * U, 0, 0.7);
   addSt('TSY', '青衣', 'M', t, -1, 3 * U, 0.25, 1.1);
   addSt('SUN', '欣澳', 'M', s, -1, U, 0, 0.5); // interchange for the Disneyland Resort Line (label on the seaward side)
   addSt('TUC', '東涌', 'M', z, 1, U, 0, 1.5, true);
@@ -304,14 +312,14 @@ function build() {
   stMap.get('SUN')!.stop.A = false;
 
   /** Run of lane pieces; pieces spanning exactly a platform become station edges. */
-  const run = (prefix: string, cl: 'M' | 'B', off: number, cs: number[], kind: Kind) => {
+  const run = (prefix: string, cl: 'M' | 'B', off: number, cs: number[], kind: Kind, first = 0) => {
     const out: Edge[] = [];
     for (let i = 0; i < cs.length - 1; i++) {
       const mid = (cs[i] + cs[i + 1]) / 2;
       const st = stations.find(
         (q) => q.cl === cl && Math.abs(q.c - mid) < 1e-3 && Math.abs(Math.abs(cs[i + 1] - cs[i]) - 2 * PL) < 1e-3,
       );
-      out.push(seg(st ? `${prefix}_${st.id}` : `${prefix}${i}`, cl, off, cs[i], cs[i + 1], { kind, station: st?.id }));
+      out.push(seg(st ? `${prefix}_${st.id}` : `${prefix}${i + first}`, cl, off, cs[i], cs[i + 1], { kind, station: st?.id }));
     }
     return out;
   };
@@ -339,7 +347,7 @@ function build() {
 
   // ---------------------------------------------------------- key chainages
   const kf = k - 0.8; // Kowloon fan-out (2 → 4 tracks)
-  const cL = l + 0.45, cL2 = l + 0.8; // Lai King crossover
+  const cL = l + 0.45, cL2 = l + 1.1; // Lai King crossover
   const tm = t + 0.75; // Tsing Yi merge (4 → 2 tracks)
   const a1 = t + 0.85, sd0 = t + 1.15, sd1 = t + 1.75, a2 = t + 2.05; // centre turnback siding
   const c1 = t + 2.15, c1b = t + 2.5; // Tsing Yi scissors
@@ -359,15 +367,21 @@ function build() {
   seg('UP_tun', 'M', -U, kf, h + 0.85, { kind: 'S' });
 
   // ---------------------------------------------------------- 4-track corridor
-  run('TD', 'M', U, [kf, k - PL, k + PL, o - PL, o + PL, n - PL, n + PL, l - PL, l + PL, cL, cL2, t - PL, t + PL, tm], 'T');
-  run('TU', 'M', -U, [tm, t + PL, t - PL, cL2, cL, l + PL, l - PL, n + PL, n - PL, o + PL, o - PL, k + PL, k - PL, kf], 'T');
-  conn('kowDivA', 'M', U, kf, 3 * U, k - PL, { kind: 'A' });
-  run('AD', 'M', 3 * U, [k - PL, k + PL, t - PL, t + PL], 'A');
-  conn('tsyMrgA', 'M', 3 * U, t + PL, U, tm, { kind: 'A' });
-  conn('tsyDivA', 'M', -U, tm, -3 * U, t + PL, { kind: 'A' });
-  run('AU', 'M', -3 * U, [t + PL, t - PL, k + PL, k - PL], 'A');
-  conn('kowMrgA', 'M', -3 * U, k - PL, -U, kf, { kind: 'A' });
-  conn('xL_a', 'M', U, cL, -U, cL2, { blocks: ['SL_LAK'] });
+  // The Airport Express keeps to the two centre tracks, straight on from the shared tracks at
+  // either end. The Tung Chung Line swings out to the outer tracks, where its platforms are.
+  conn('TD0', 'M', U, kf, 3 * U, k - PL, { kind: 'T' });
+  run('TD', 'M', 3 * U, [k - PL, k + PL, o - PL, o + PL, n - PL, n + PL, l - PL, l + PL, cL, cL2, t - PL, t + PL], 'T', 1);
+  conn('TD12', 'M', 3 * U, t + PL, U, tm, { kind: 'T' });
+  conn('TU0', 'M', -U, tm, -3 * U, t + PL, { kind: 'T' });
+  run('TU', 'M', -3 * U, [t + PL, t - PL, cL2, cL, l + PL, l - PL, n + PL, n - PL, o + PL, o - PL, k + PL, k - PL], 'T', 1);
+  conn('TU12', 'M', -3 * U, k - PL, -U, kf, { kind: 'T' });
+  seg('kowDivA', 'M', U, kf, k - PL, { kind: 'A' });
+  run('AD', 'M', U, [k - PL, k + PL, t - PL, t + PL], 'A');
+  seg('tsyMrgA', 'M', U, t + PL, tm, { kind: 'A' });
+  seg('tsyDivA', 'M', -U, tm, t + PL, { kind: 'A' });
+  run('AU', 'M', -U, [t + PL, t - PL, k + PL, k - PL], 'A');
+  seg('kowMrgA', 'M', -U, k - PL, kf, { kind: 'A' });
+  conn('xL_a', 'M', 3 * U, cL, -3 * U, cL2, { blocks: ['SL_LAK'] });
 
   // ---------------------------------------------------------- Lantau Link
   run('DN', 'M', U, [tm, a1, a2, c1, c1b, c2, c2b, s - PL, s + PL, eA, wA, cJ], 'S');
@@ -378,7 +392,7 @@ function build() {
   conn('sW_out', 'M', 0, sd1, U, a2);
   conn('sW_in', 'M', -U, a2, 0, sd1, { blocks: ['SIDB'] });
   conn('xT_a', 'M', U, c1, -U, c1b, { blocks: ['SL_BR'] });
-  conn('xT_b', 'M', -U, c1, U, c1b, { blocks: ['SL_LAK'] });
+  conn('xT_b', 'M', -U, c1, U, c1b);
   conn('xS_a', 'M', U, c2, -U, c2b);
   conn('xS_b', 'M', -U, c2, U, c2b, { blocks: ['SL_BR'] });
 
@@ -415,7 +429,9 @@ function build() {
   // Single-line working sections (direction-exclusive).
   setBlock('SL_BR', ['UP6']); // UP track over the bridges, c2 → c1b
 
-  setBlock('SL_LAK', ['TU2', 'TU_TSY', 'TU0', 'UP10', 'UP9', 'UP8']);
+  // inbound outer track from Lai King's crossover into Tsing Yi's platform; a wrong-line train
+  // regains its own track over the crossover just beyond that platform
+  setBlock('SL_LAK', ['TU2', 'TU_TSY']);
 
   for (const nd of nodes) nd.junction = nd.edges.length >= 3;
   for (const e of edges) if (e.station) e.station.platforms.push(e);
@@ -478,20 +494,27 @@ function build() {
       windUP: names(['UP4', 'UP5', 'UP6', 'UP7', 'UP8']),
       wrongBridge: names(['UP6']),
       lakDN: names(['TD10']),
-      wrongLak: names(['TU2', 'TU_TSY', 'TU0', 'UP10', 'UP9', 'UP8']),
+      wrongLak: names(['TU2', 'TU_TSY']),
   };
 
   // ---------------------------------------------------------- reversing crossovers
   // Behind every through station a trailing crossover lets a train that has
   // reversed in the platform regain the correct track for the way back.
   /** Split the first part off a lane piece so a junction can sit at chainage c. */
+  const splitCount = new Map<string, number>();
   const splitHead = (e: Edge, cl: 'M' | 'B', off: number, c: number) => {
     const nd = node(cl, off, c);
     const s0 = e.poly.nearest(nd);
     const cum = e.poly.cum;
     const headPts = [...e.poly.pts.filter((_, q) => cum[q] < s0 - 1e-4), { x: nd.x, y: nd.y }];
     const tailPts = [{ x: nd.x, y: nd.y }, ...e.poly.pts.filter((_, q) => cum[q] > s0 + 1e-4)];
-    const head = mkEdge(e.name + 'a', e.from, nd, headPts, e.sense, e.off, { kind: e.kind, bidir: e.bidir, blocks: e.baseBlocks });
+    const nth = splitCount.get(e.name) || 0;
+    splitCount.set(e.name, nth + 1);
+    const head = mkEdge(e.name + String.fromCharCode(97 + nth), e.from, nd, headPts, e.sense, e.off, { kind: e.kind, bidir: e.bidir, blocks: e.baseBlocks });
+    head.cl = cl;
+    head.ca = e.ca;
+    head.cb = c;
+    e.ca = c;
     e.from.edges.splice(e.from.edges.indexOf(e), 1);
     e.from = nd;
     nd.edges.push(e);
@@ -500,25 +523,84 @@ function build() {
     e.t0 = e.poly.tan(0);
     e.t1 = e.poly.tan(e.len);
     for (const list of Object.values(sets)) if (list.includes(e)) list.push(head);
+    return head;
   };
-  const RX = 0.36;
-  const turnX = (st: string, cl: 'M' | 'B', c: number, platDn: string, platUp: string, upPiece: string, dnPiece: string) => {
-    splitHead(E(upPiece), cl, -U, c - PL - RX);
-    E(platDn).turn = conn(`${st}_rd`, cl, U, c - PL, -U, c - PL - RX);
-    splitHead(E(dnPiece), cl, U, c + PL + RX);
-    E(platUp).turn = conn(`${st}_ru`, cl, -U, c + PL, U, c + PL + RX);
+  /** The lane piece of the main line at a lateral offset that contains chainage c. */
+  const laneAt = (off: number, c: number): Edge | undefined =>
+    edges.find((e) => e.cl === 'M' && e.ca !== undefined && Math.abs(e.off - off) < 1e-6 &&
+      c > Math.min(e.ca, e.cb!) + 1e-6 && c < Math.max(e.ca, e.cb!) - 1e-6);
+  /**
+   * A Tung Chung Line crossover has to cut across the Airport Express tracks in the middle.
+   * Each crossing is locked like a flat junction: the crossover and a short piece of the
+   * express track either side of the crossing point share a block, one per express track.
+   */
+  const guard = (name: string, o0: number, c0: number, o1: number, c1: number) => {
+    const x = E(name);
+    for (const y of [U, -U]) {
+      if (!(Math.min(o0, o1) < y - 1e-6 && y + 1e-6 < Math.max(o0, o1))) continue;
+      const f = (o0 - y) / (o0 - o1);
+      const cx = c0 + (c1 - c0) * f;
+      const blk = `X_${name}_${y > 0 ? 'd' : 'u'}`;
+      for (const b of [cx - 0.32, cx + 0.32]) {
+        const e = laneAt(y, b);
+        if (e && e.kind === 'A' && !e.station) splitHead(e, 'M', y, b);
+      }
+      for (const e of edges) {
+        if (e.cl !== 'M' || e.ca === undefined || e.kind !== 'A' || e.station || Math.abs(e.off - y) > 1e-6) continue;
+        const lo = Math.min(e.ca, e.cb!);
+        const hi = Math.max(e.ca, e.cb!);
+        if (hi <= cx - 0.32 + 1e-6 || lo >= cx + 0.32 - 1e-6) continue;
+        e.blocks.push(blk);
+        e.baseBlocks.push(blk);
+      }
+      x.blocks.push(blk);
+      x.baseBlocks.push(blk);
+    }
   };
-  turnX('KOW', 'M', k, 'TD_KOW', 'TU_KOW', 'TU12', 'TD2');
-  turnX('OLY', 'M', o, 'TD_OLY', 'TU_OLY', 'TU10', 'TD4');
-  turnX('NAC', 'M', n, 'TD_NAC', 'TU_NAC', 'TU8', 'TD6');
-  turnX('TSY', 'M', t, 'TD_TSY', 'TU_TSY', 'TU2', 'TD12');
-  turnX('AIR', 'B', bA, 'BD_AIR', 'BU_AIR', 'BU2', 'BD2');
+  /** Trailing crossovers either side of an outer-platform station on the four-track section. */
+  const O = 3 * U;
+  const turnOuter = (st: string, c: number, up: string | null, dn: string | null) => {
+    if (up) {
+      // outbound platform → inbound track behind the station (towards Hong Kong)
+      const e = E(up);
+      const r = Math.min(0.8, Math.abs(e.cb! - e.ca!) - 0.12);
+      splitHead(e, 'M', -O, c - PL - r);
+      E(`TD_${st}`).turn = conn(`${st}_rd`, 'M', O, c - PL, -O, c - PL - r);
+      guard(`${st}_rd`, O, c - PL, -O, c - PL - r);
+    }
+    if (dn) {
+      const e = E(dn);
+      const r = Math.min(0.8, Math.abs(e.cb! - e.ca!) - 0.12);
+      splitHead(e, 'M', O, c + PL + r);
+      E(`TU_${st}`).turn = conn(`${st}_ru`, 'M', -O, c + PL, O, c + PL + r);
+      guard(`${st}_ru`, -O, c + PL, O, c + PL + r);
+    }
+  };
+  guard('xL_a', O, cL, -O, cL2);
+  turnOuter('OLY', o, 'TU10', 'TD4');
+  turnOuter('NAC', n, 'TU8', 'TD6');
+  turnOuter('LAK', l, 'TU6', null);
+  turnOuter('KOW', k, null, 'TD2');
+  turnOuter('TSY', t, 'TU2', null);
+  // Kowloon and Tsing Yi sit at the ends of the four-track section: on that side the
+  // crossover runs straight to the shared track where the fan of tracks closes up.
+  E('TD_KOW').turn = conn('KOW_rd', 'M', O, k - PL, -U, kf);
+  guard('KOW_rd', O, k - PL, -U, kf);
+  E('TU_TSY').turn = conn('TSY_ru', 'M', -O, t + PL, U, tm);
+  guard('TSY_ru', -O, t + PL, U, tm);
   // Lai King: the outbound side is taken by the existing crossover, so the second one sits beyond it.
-  splitHead(E('TU6'), 'M', -U, l - PL - RX);
-  E('TD_LAK').turn = conn('LAK_rd', 'M', U, l - PL, -U, l - PL - RX);
-  splitHead(E('TD10'), 'M', U, cL2 + 0.3);
-  E('TU_LAK').turn = conn('LAK_ru', 'M', -U, l + PL, U, cL2 + 0.3, { blocks: ['XLAK'] });
+  splitHead(E('TD10'), 'M', O, cL2 + 0.3);
+  E('TU_LAK').turn = conn('LAK_ru', 'M', -O, l + PL, O, cL2 + 0.3, { blocks: ['XLAK'] });
+  guard('LAK_ru', -O, l + PL, O, cL2 + 0.3);
   setBlock('XLAK', ['xL_a']);
+  // Airport station has two adjacent tracks only.
+  {
+    const RX = 0.36;
+    splitHead(E('BU2'), 'B', -U, bA - PL - RX);
+    E('BD_AIR').turn = conn('AIR_rd', 'B', U, bA - PL, -U, bA - PL - RX);
+    splitHead(E('BD2'), 'B', U, bA + PL + RX);
+    E('BU_AIR').turn = conn('AIR_ru', 'B', -U, bA + PL, U, bA + PL + RX);
+  }
 
   // ---------------------------------------------------------- Lantau Link capacity
   // Tsing Ma Bridge, the Ma Wan viaduct and Kap Shui Mun Bridge together carry only one train

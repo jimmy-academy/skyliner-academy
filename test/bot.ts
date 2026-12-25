@@ -45,7 +45,8 @@ export function bot(s: Sim) {
       s.trains.some((t) => {
         if (t.line !== 'A' || t.mission !== 'service') return false;
         const e = t.route[t.ri].e;
-        return names.includes(e.name) && (e.len - t.hs < tail || e.station != null);
+        const base = e.name.replace(/[a-z]+$/, '');
+        return (names.includes(e.name) || names.includes(base)) && (e.len - t.hs < tail || e.station != null);
       });
     for (const sg of NET.signals) {
       if (!s.sigOn(sg)) continue;

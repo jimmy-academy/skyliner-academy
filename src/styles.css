@@ -217,12 +217,29 @@ button {
 
 .time {
   flex: none;
-  min-width: 40px;
-  text-align: right;
+  min-width: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  font-size: 14px;
+  line-height: 1;
+}
+
+.time b {
+  font-weight: 800;
+  font-size: 14.5px;
   letter-spacing: 0.01em;
+}
+
+.time span {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--mute);
+}
+
+.time.low span {
+  color: #ff8b95;
 }
 
 .time.low {

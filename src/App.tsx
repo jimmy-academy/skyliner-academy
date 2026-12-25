@@ -9,16 +9,17 @@ interface Save {
   best: Record<string, number>;
   free: boolean;
   muted: boolean;
-  day: boolean;
+  theme: 'auto' | 'day' | 'night';
 }
 
 const KEY = 'tsyocc.v1';
 const loadSave = (): Save => {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || '{}');
-    return { stars: s.stars || {}, best: s.best || {}, free: !!s.free, muted: !!s.muted, day: !!s.day };
+    const theme = s.theme === 'day' || s.theme === 'night' ? s.theme : 'auto';
+    return { stars: s.stars || {}, best: s.best || {}, free: !!s.free, muted: !!s.muted, theme };
   } catch {
-    return { stars: {}, best: {}, free: false, muted: false, day: false };
+    return { stars: {}, best: {}, free: false, muted: false, theme: 'auto' };
   }
 };
 const store = (s: Save) => {
@@ -45,6 +46,13 @@ const fmt = (s: number) => {
   return `${m}:${r < 10 ? '0' : ''}${r}`;
 };
 
+const hm = (h: number) => {
+  const x = ((h % 24) + 24) % 24;
+  const hh = Math.floor(x);
+  const mm = Math.round((x - hh) * 60);
+  return `${hh < 10 ? '0' : ''}${hh}:${mm < 10 ? '0' : ''}${mm}`;
+};
+
 const Star = ({ on, size = 12 }: { on: boolean; size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" className={on ? 'star on' : 'star'}>
     <path d="M12 2.6l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.6 6.1 20.8l1.2-6.6L2.5 9.6l6.6-.9z" />
@@ -69,6 +77,7 @@ export default function App() {
   });
   const [level, setLevel] = useState<LevelDef | null>(null);
   const [hud, setHud] = useState<Hud | null>(null);
+  const [day, setDay] = useState(false);
   const [result, setResult] = useState<{ stars: number; score: number; best: boolean; misroutes: number } | null>(null);
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -78,7 +87,8 @@ export default function App() {
     game.current = g;
     g.onHud = setHud;
     audio.setMuted(saveRef.current.muted);
-    g.setDay(saveRef.current.day);
+    g.onDay = setDay;
+    g.setTheme(saveRef.current.theme);
     (window as unknown as { __game: Game }).__game = g;
     return () => g.destroy();
   }, []);
@@ -133,11 +143,13 @@ export default function App() {
     audio.setMuted(ns.muted);
   };
 
+  // automatic (follows the game clock) → always day → always night
   const toggleDay = () => {
-    const ns = { ...save, day: !save.day };
+    const next = save.theme === 'auto' ? 'day' : save.theme === 'day' ? 'night' : 'auto';
+    const ns: Save = { ...save, theme: next };
     setSave(ns);
     store(ns);
-    game.current?.setDay(ns.day);
+    game.current?.setTheme(next);
   };
 
   const toggleFree = () => {
@@ -166,7 +178,7 @@ export default function App() {
   const nextLevel = level ? LEVELS.find((l) => l.num === level.num + 1) : null;
 
   return (
-    <div className={save.day ? 'app day' : 'app'}>
+    <div className={day ? 'app day' : 'app'}>
       <canvas ref={canvas} className="map" />
 
       {playing && (
@@ -190,7 +202,10 @@ export default function App() {
                   <b>{hud.score.toLocaleString()}</b> / {rate.next.toLocaleString()} 人
                 </div>
               </div>
-              <div className={hud.left < 30 ? 'time low' : 'time'}>{fmt(hud.left)}</div>
+              <div className={hud.left < 30 ? 'time low' : 'time'}>
+                <b>{hud.clock}</b>
+                <span>剩 {fmt(hud.left)}</span>
+              </div>
               <button className="btn spd" onClick={() => g?.setSpeed(hud.speed === 3 ? 1 : hud.speed + 1)} aria-label="速度">
                 {hud.speed}x
               </button>
@@ -213,7 +228,9 @@ export default function App() {
             </button>
           )}
           <button className="fit theme" onClick={toggleDay} aria-label="切換日間或夜間地圖">
-            {save.day ? (
+            {save.theme === 'auto' ? (
+              <Icon d="M12 3a9 9 0 100 18 9 9 0 000-18zM12 3v18M12 7.5l4.2-2.4M12 12l7.6-4.4M12 16.5l8.6-5" />
+            ) : save.theme === 'day' ? (
               <Icon d="M12 4V2M12 22v-2M4 12H2M22 12h-2M6.3 6.3L4.9 4.9M19.1 19.1l-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4M12 7.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9z" />
             ) : (
               <Icon d="M20 14.5A8.5 8.5 0 019.5 4a8.5 8.5 0 1010.5 10.5z" />
@@ -237,7 +254,7 @@ export default function App() {
               </div>
               <div className="opts">
                 <button className="free" onClick={toggleDay} aria-label="切換日間或夜間地圖">
-                  {save.day ? '☀ 日間' : '☾ 夜間'}
+                  {save.theme === 'auto' ? '◐ 跟時間' : save.theme === 'day' ? '☀ 日間' : '☾ 夜間'}
                 </button>
                 <button className={save.free ? 'free on' : 'free'} onClick={toggleFree}>
                   自由選關
@@ -279,7 +296,9 @@ export default function App() {
               <p>{unlocked(cur, save) ? cur.brief : cur.special ? '完成第 5 關後解鎖歷史特別關卡。' : '完成上一關後解鎖。'}</p>
               {unlocked(cur, save) && (
                 <div className="target">
-                  <span>目標　{Math.round(cur.dur / 60)} 分鐘內載客</span>
+                  <span>
+                    {hm(cur.clock[0])}–{hm(cur.clock[1])}（{Math.round(cur.dur / 60)} 分鐘）內載客
+                  </span>
                   {cur.stars.map((n, i) => (
                     <em key={i}>
                       {'★'.repeat(i + 1)} {n.toLocaleString()}

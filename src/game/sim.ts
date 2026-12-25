@@ -114,6 +114,8 @@ export interface LevelDef {
   parked?: Line;
   feat: Feat;
   demand: (t: number) => number;
+  /** clock time at the start and end of the shift, in hours (the end may run past 24) */
+  clock: [number, number];
   prio?: number;
   stars: [number, number, number];
   script: (s: Sim) => void;
@@ -217,6 +219,49 @@ export class Sim {
   blockMap = new Map<string, Block>();
   feat: Feat;
   wind = false;
+  /** hour of the day, 0–24, advancing with the shift */
+  get hour(): number {
+    const [a, b] = this.level.clock;
+    return (a + ((b - a) * Math.min(this.t, this.dur)) / this.dur) % 24;
+  }
+
+  get clockText(): string {
+    const h = this.hour;
+    const hh = Math.floor(h);
+    const mm = Math.floor((h - hh) * 60);
+    return `${hh < 10 ? '0' : ''}${hh}:${mm < 10 ? '0' : ''}${mm}`;
+  }
+
+  /**
+   * How demand looks at this hour: overall volume, how much busier the residential ends or
+   * the city end are, the lean towards or away from Hong Kong, and the Disneyland flows.
+   */
+  private tod() {
+    const h = this.hour;
+    const pts: [number, number][] = [
+      [0, 0.4], [1, 0.25], [5, 0.25], [6, 0.5], [7, 1.0], [8, 1.3], [9, 1.15], [10, 0.85], [12, 0.8], [13, 0.9],
+      [16, 0.9], [17, 1.15], [18, 1.35], [19, 1.2], [20, 0.95], [22, 0.8], [23, 0.6], [24, 0.4],
+    ];
+    let vol = pts[0][1];
+    for (let i = 1; i < pts.length; i++) {
+      if (h <= pts[i][0]) {
+        vol = pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * (h - pts[i - 1][0])) / (pts[i][0] - pts[i - 1][0]);
+        break;
+      }
+    }
+    const bell = (c: number, w: number) => Math.max(0, 1 - Math.abs(h - c) / w);
+    const am = bell(8, 2); // morning peak: into the city
+    const pm = bell(18.25, 2.25); // evening peak: back out
+    return {
+      vol,
+      home: 1 + 0.4 * am - 0.25 * pm, // Tung Chung, Tsing Yi, Lai King, Nam Cheong, Olympic, Sunny Bay
+      city: 1 - 0.3 * am + 0.45 * pm, // Hong Kong, Kowloon
+      lean: 0.2 * am - 0.2 * pm, // shift of each station's share heading for Hong Kong
+      toPark: 0.25 + 0.5 * bell(10, 2), // share of Tung Chung Line passengers at Sunny Bay bound for Disneyland
+      fromPark: 0.6 + 3 * bell(21.25, 1.75) + 0.8 * bell(17, 2), // people leaving the park
+    };
+  }
+
   disneyAM = false;
   /** Disneyland Resort Line: one automatic shuttle between Sunny Bay and Disneyland Resort. */
   drl = {
@@ -280,7 +325,7 @@ export class Sim {
     for (const s of NET.stations) {
       if (this.suspended.has(s.id)) continue;
       for (const ln of ['A', 'T'] as const) {
-        const n = s.rate[ln] * 22 * level.demand(0);
+        const n = s.rate[ln] * 22 * level.demand(0) * this.tod().vol;
         this.crowd[s.id][ln] = [n * s.up[ln], n * (1 - s.up[ln])];
       }
     }
@@ -318,7 +363,7 @@ export class Sim {
   private stepDRL(dt: number) {
     const D = this.drl;
     const L = NET.drl;
-    D.waitDis += 0.1 * this.level.demand(this.t) * dt;
+    D.waitDis += 0.1 * this.level.demand(this.t) * this.tod().fromPark * dt;
     for (let i = D.surges.length - 1; i >= 0; i--) {
       D.waitDis += D.surges[i].rate * dt;
       if (this.t >= D.surges[i].until) D.surges.splice(i, 1);
@@ -1155,11 +1200,12 @@ export class Sim {
       const rem = this.remainingStops(tr);
       let frac = turn || rem <= 1 ? 1 : Math.min(0.75, 1.3 / rem);
       // park opening: a large share of an outbound train changes at Sunny Bay for Disneyland
-      if (this.disneyAM && st.id === 'SUN' && this.heading(tr) > 0) frac = Math.max(frac, 0.5);
+      const toPark = this.tod().toPark;
+      if (toPark > 0.5 && st.id === 'SUN' && this.heading(tr) > 0) frac = Math.max(frac, 0.5);
       const n = Math.round(tr.load * frac);
       tr.load -= n;
       // at Sunny Bay part of a Tung Chung Line train is only changing for Disneyland
-      const park = st.id === 'SUN' && tr.serve === 'T' ? n * (this.disneyAM ? 0.7 : 0.3) : 0;
+      const park = st.id === 'SUN' && tr.serve === 'T' ? n * toPark : 0;
       this.drl.waitSun += park;
       this.delivered += n - park;
       if (n >= 8) this.fx.push({ x: st.x, y: st.y, text: `+${n * PAX}`, color: tr.serve === 'A' ? '#5fe6ee' : '#ffb866', t: 0 });
@@ -1619,14 +1665,18 @@ export class Sim {
     while (this.events.length && this.events[0].t <= this.t) this.events.shift()!.fn();
 
     // passengers arriving on platforms
-    const mul = this.level.demand(this.t);
+    const day = this.tod();
+    const mul = this.level.demand(this.t) * day.vol;
     for (const s of NET.stations) {
       const c = this.crowd[s.id];
-      const m = mul * this.rateMul[s.id];
+      const where = s.id === 'HOK' || s.id === 'KOW' ? day.city : s.id === 'AIR' || s.id === 'AWE' ? 1 : day.home;
+      const m = mul * this.rateMul[s.id] * where;
       for (const ln of ['A', 'T'] as const) {
         const n = s.rate[ln] * m * dt;
-        c[ln][0] += n * s.up[ln] * (this.isSuspended(s.id, ln, 0) ? 0.35 : 1);
-        c[ln][1] += n * (1 - s.up[ln]) * (this.isSuspended(s.id, ln, 1) ? 0.35 : 1);
+        // the tide: in the morning more people head for the city, in the evening more head out
+        const up = s.up[ln] <= 0 || s.up[ln] >= 1 ? s.up[ln] : Math.max(0.05, Math.min(0.95, s.up[ln] + day.lean));
+        c[ln][0] += n * up * (this.isSuspended(s.id, ln, 0) ? 0.35 : 1);
+        c[ln][1] += n * (1 - up) * (this.isSuspended(s.id, ln, 1) ? 0.35 : 1);
       }
     }
     for (let i = this.surges.length - 1; i >= 0; i--) {

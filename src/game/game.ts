@@ -11,6 +11,7 @@ export interface Hud {
   score: number;
   goals: [number, number, number];
   left: number;
+  clock: string;
   dur: number;
   speed: number;
   paused: boolean;
@@ -25,7 +26,7 @@ let refused: string | null = null;
 
 const DEMO: LevelDef = {
   id: 'demo', num: 0, title: '', brief: '', dur: 1e9, run: { A: 5, T: 7 }, depot: { A: 4, T: 5 },
-  feat: {}, demand: () => 0.9, stars: [1, 2, 3], script: () => {},
+  feat: {}, demand: () => 1, clock: [20.5, 20.5], stars: [1, 2, 3], script: () => {},
 };
 
 export class Game {
@@ -103,9 +104,26 @@ export class Game {
     this.fit(true);
   }
 
-  setDay(day: boolean) {
-    this.r.setDay(day);
+  /** 'auto' follows the game clock: daylight map between dawn and dusk. */
+  theme: 'auto' | 'day' | 'night' = 'auto';
+  private isDay = false;
+
+  setTheme(mode: 'auto' | 'day' | 'night') {
+    this.theme = mode;
+    this.applyTheme();
   }
+
+  private applyTheme() {
+    const h = this.sim.hour;
+    const day = this.theme === 'auto' ? h >= 6.4 && h < 18.4 : this.theme === 'day';
+    if (day !== this.isDay) {
+      this.isDay = day;
+      this.r.setDay(day);
+      this.onDay(day);
+    }
+  }
+
+  onDay: (day: boolean) => void = () => {};
 
   setSpeed(n: number) {
     this.speed = n;
@@ -430,6 +448,7 @@ export class Game {
       score: s.score,
       goals: s.level.stars,
       left: Math.max(0, s.dur - s.t),
+      clock: s.clockText,
       dur: s.dur,
       speed: this.speed,
       paused: this.paused,
@@ -478,6 +497,7 @@ export class Game {
       this.vel.y *= f;
     } else if (this.pointers.size === 0) this.vel.x = this.vel.y = 0;
 
+    this.applyTheme();
     this.ui.time += dt;
     this.ui.top = this.pad.t + 62;
     this.ui.interacting =
