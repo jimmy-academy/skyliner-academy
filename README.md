@@ -62,6 +62,8 @@ Each level has an explicit goal — carry a number of passengers within the shif
 
 The Disneyland Resort Line runs by itself: a pink shuttle between Sunny Bay and Disneyland. People leaving the park reach Sunny Bay a shuttle-load at a time and change to the Tung Chung Line; part of every Tung Chung Line train changes for Disneyland.
 
+As in reality, the Lantau Link (Tsing Ma Bridge, Ma Wan viaduct, Kap Shui Mun Bridge) takes only one train in each direction at a time, first come first served, so trains queue for it at Tsing Yi and Sunny Bay.
+
 Sunny Bay is built as in reality: Tung Chung Line trains call at platform loops while the Airport Express runs through on the two centre tracks and can overtake there.
 
 ## Layout of the code

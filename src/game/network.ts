@@ -414,6 +414,7 @@ function build() {
   });
   // Single-line working sections (direction-exclusive).
   setBlock('SL_BR', ['UP6']); // UP track over the bridges, c2 → c1b
+
   setBlock('SL_LAK', ['TU2', 'TU_TSY', 'TU0', 'UP10', 'UP9', 'UP8']);
 
   for (const nd of nodes) nd.junction = nd.edges.length >= 3;
@@ -518,6 +519,15 @@ function build() {
   splitHead(E('TD10'), 'M', U, cL2 + 0.3);
   E('TU_LAK').turn = conn('LAK_ru', 'M', -U, l + PL, U, cL2 + 0.3, { blocks: ['XLAK'] });
   setBlock('XLAK', ['xL_a']);
+
+  // ---------------------------------------------------------- Lantau Link capacity
+  // Tsing Ma Bridge, the Ma Wan viaduct and Kap Shui Mun Bridge together carry only one train
+  // in each direction at a time — the real bottleneck of both lines. The bridge part of each
+  // track is split off so the limit covers the structures only, not the approach on Lantau.
+  splitHead(E('DN4'), 'M', U, cm.KS2 + 0.3); // DN4a = bridges, DN4 = Lantau approach
+  splitHead(E('UP6'), 'M', -U, cm.KS2 + 0.3); // UP6a = Lantau approach, UP6 = bridges
+  setBlock('BR_DN', ['DN4a']);
+  setBlock('BR_UP', ['UP6']);
 
   // ---------------------------------------------------------- Sunny Bay passing loops
   // Four tracks, as built: the Tung Chung Line calls at platform loops on the outside
