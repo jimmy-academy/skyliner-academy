@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Game, Hud } from './game/game';
 import { LEVELS } from './game/levels';
 import type { LevelDef, Sim } from './game/sim';
+import { PAX } from './game/sim';
 import * as audio from './game/audio';
 
 interface Save {
@@ -78,7 +79,7 @@ export default function App() {
   const [level, setLevel] = useState<LevelDef | null>(null);
   const [hud, setHud] = useState<Hud | null>(null);
   const [day, setDay] = useState(false);
-  const [result, setResult] = useState<{ stars: number; score: number; best: boolean; misroutes: number } | null>(null);
+  const [result, setResult] = useState<{ stars: number; score: number; best: boolean; misroutes: number; carried: number; lapses: number; cost: number } | null>(null);
   const saveRef = useRef(save);
   saveRef.current = save;
 
@@ -109,7 +110,12 @@ export default function App() {
       };
       setSave(ns);
       store(ns);
-      setResult({ stars, score, best, misroutes: s.misroutes });
+      setResult({
+        stars, score, best, misroutes: s.misroutes,
+        carried: Math.round(s.delivered) * PAX,
+        lapses: Math.round(s.pen.over + s.pen.prio + s.pen.incident + s.pen.misroute) * PAX,
+        cost: Math.round(s.pen.cost) * PAX,
+      });
       setScreen('result');
       audio.play(stars > 0 ? 'star' : 'fail');
     };
@@ -222,6 +228,11 @@ export default function App() {
               </div>
             )}
           </div>
+          <div className={`mood m${hud.mood.value >= 80 ? 3 : hud.mood.value >= 60 ? 2 : hud.mood.value >= 40 ? 1 : 0}`} aria-label="乘客感受">
+            <i>{hud.mood.value >= 80 ? '😀' : hud.mood.value >= 60 ? '🙂' : hud.mood.value >= 40 ? '😐' : '😠'}</i>
+            <b>{hud.mood.value}</b>
+            <span>{hud.mood.text}</span>
+          </div>
           {hud.paused && (
             <button className="paused" onClick={() => g?.setPaused(false)}>
               已暫停 · 點擊繼續
@@ -304,6 +315,7 @@ export default function App() {
                       {'★'.repeat(i + 1)} {n.toLocaleString()}
                     </em>
                   ))}
+                  <small>得分＝載客 − 服務失誤 − 行車成本。綫上每列車都要成本，用最少列車載最多乘客。</small>
                 </div>
               )}
             </div>
@@ -335,7 +347,12 @@ export default function App() {
             <p className="lvname">{level.special ? level.title : `第 ${level.num} 關｜${level.title}`}</p>
             <div className="score">
               <b>{result.score.toLocaleString()}</b>
-              <span>載客人次（已扣服務失誤）{result.best ? ' · 新紀錄' : ''}</span>
+              <span>得分{result.best ? ' · 新紀錄' : ''}</span>
+            </div>
+            <div className="sums">
+              <span>載客 {result.carried.toLocaleString()}</span>
+              <span>服務失誤 −{result.lapses.toLocaleString()}</span>
+              <span>行車成本 −{result.cost.toLocaleString()}</span>
             </div>
             {level.special === 'misroute' && <p className="note">{result.misroutes === 0 ? '零誤入' : `誤入 ${result.misroutes} 次`}</p>}
             <div className="actions">

@@ -12,6 +12,7 @@ export interface Hud {
   goals: [number, number, number];
   left: number;
   clock: string;
+  mood: { value: number; text: string };
   dur: number;
   speed: number;
   paused: boolean;
@@ -449,6 +450,7 @@ export class Game {
       goals: s.level.stars,
       left: Math.max(0, s.dur - s.t),
       clock: s.clockText,
+      mood: { value: Math.round(s.mood.value), text: s.mood.text },
       dur: s.dur,
       speed: this.speed,
       paused: this.paused,

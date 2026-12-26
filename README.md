@@ -49,6 +49,8 @@ orders of magnitude — a Tung Chung Line train carries about 2,500 people, an A
 and the Tung Chung Line has roughly six times the Airport Express's demand. Sunny Bay includes interchange
 traffic for Disneyland, and AsiaWorld-Expo fills up when events end.
 
+Score = passengers carried − service lapses − running cost. Every train out on the line costs money each second, so the best shift carries the most people with the fewest trains: drag a train onto the depot (`清客回廠`) to take it off when the line is quiet, and bring spares out when platforms fill. The middle of each car turns from pale through yellow to red as the train fills, and the chip at the bottom shows how passengers feel about the service and why.
+
 Trains never collide: ATP brakes them behind the train ahead, red signals and locked junctions. You lose
 points for overflowing platforms, for expresses stuck behind stopping trains on the shared Lantau Link, and
 for incidents left unattended. The bar in the top pill is the star rating you are currently on course for.

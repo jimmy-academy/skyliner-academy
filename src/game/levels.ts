@@ -24,8 +24,8 @@ export const LEVELS: LevelDef[] = [
   {
     id: 'l1', num: 1, title: '晨早出廠', brief: '把列車由小蠔灣車廠拖到正綫，開出頭班車。',
     dur: 480, run: { A: 0, T: 0 }, depot: { A: 5, T: 7 }, feat: { dispatch: true },
-    demand: () => 1.0, clock: [5.75, 8.75],
-    stars: [3850, 5050, 6050],
+    demand: () => 1.0, clock: [6, 9],
+    stars: [4750, 6200, 7450],
     script: (s) => {
       s.at(1.5, () => s.alert('把列車由車廠拖到正綫出車'));
       s.at(330, () => s.alert('迪士尼開園在即：大批乘客往欣澳轉車'));
@@ -36,7 +36,7 @@ export const LEVELS: LevelDef[] = [
     id: 'l2', num: 2, title: '中途掉頭', brief: '月台人潮湧現時，把剛駛過的列車拖回後面的車站：它會在下一站清客、掉頭，空車直去接人。',
     dur: 480, run: { A: 5, T: 7 }, depot: { A: 1, T: 2 }, parked: 'T', feat: {}, prio: 0,
     demand: () => 1.25, clock: [11, 14],
-    stars: [49650, 51450, 52950],
+    stars: [41000, 42800, 44300],
     script: (s) => {
       s.at(1.5, () => s.alert('把行駛中的列車拖回後面的車站：掉頭直去'));
       const waves: [string, 0 | 1, string][] = [
@@ -62,45 +62,44 @@ export const LEVELS: LevelDef[] = [
     },
   },
   {
-    id: 'l3', num: 3, title: '空車救場', brief: '九龍站人潮湧現，把車廠的空車直接拖到九龍站。',
-    dur: 480, run: { A: 5, T: 7 }, depot: { A: 3, T: 3 }, parked: 'T', feat: { rescue: ['KOW'] }, prio: 0,
-    demand: () => 1.2, clock: [20.5, 23.5],
-    stars: [42400, 44000, 45400],
+    id: 'l3', num: 3, title: '空車救場', brief: '早上繁忙時間，東涌、青衣月台往香港人潮湧現，把車廠的空車直接拖去救場。',
+    dur: 480, run: { A: 5, T: 6 }, depot: { A: 2, T: 4 }, parked: 'T', feat: { rescue: ['TUC', 'TSY'] }, prio: 0,
+    demand: () => 1.0, clock: [7, 10],
+    stars: [31200, 39250, 46150],
     script: (s) => {
-      s.at(1.5, () => s.alert('把空車由車廠拖到九龍站救場'));
-      every(s, 12, 420, 58, (i) => {
-        const line = i % 2 ? 'A' : 'T';
-        // crowds leaving West Kowloon head away from Hong Kong: to the airport or home to Tung Chung
-        s.wave('KOW', line, 1, line === 'A' ? 150 : 450, 26, 60, line === 'A' ? '西九散場：往機場人潮將至九龍站' : '西九散場：往東涌人潮將至九龍站');
+      s.at(1.5, () => s.alert('把空車由車廠拖到迫爆的車站救場'));
+      // as in the real morning peak: extra trains for the city start from Tung Chung and Tsing Yi
+      every(s, 12, 420, 50, (i) => {
+        if (i % 2 === 0) s.wave('TUC', 'T', 0, 520, 26, 25, '東涌站往香港人潮將至');
+        else s.wave('TSY', 'T', 0, 480, 26, 45, '青衣站往香港人潮將至');
       });
     },
     hint: (s) => {
       if (s.hintDone >= 2) return null;
-      const inc = s.incoming.find((q) => q.st === 'KOW');
+      const inc = s.incoming[0];
       if (!inc) return null;
-      const line = inc.line;
-      return depotHint(s, line, s.sidePos('KOW', inc.dir));
+      return depotHint(s, inc.line, s.sidePos(inc.st, inc.dir));
     },
   },
   {
     id: 'l4', num: 4, title: '壞車清客回廠', brief: '把故障列車拖到下一站清客，再拖回車廠，然後出車補位。',
     dur: 540, run: { A: 5, T: 7 }, depot: { A: 2, T: 2 }, parked: 'T', feat: { dispatch: true }, prio: 0,
     demand: () => 1.15, clock: [9, 12],
-    stars: [25400, 33150, 39750],
+    stars: [19700, 25650, 30800],
     script: (s) => every(s, 20, 490, 62, (i) => s.faultRandom(i % 3 === 1 ? 'A' : 'T')),
   },
   {
     id: 'l5', num: 5, title: '月台幕門故障', brief: '奧運、南昌幕門故障，點擊派人搶修，再用空車疏導。',
     dur: 540, run: { A: 5, T: 7 }, depot: { A: 1, T: 3 }, parked: 'T', feat: { rescue: '*' }, prio: 0,
     demand: () => 1.3, clock: [13, 16],
-    stars: [33000, 43050, 51700],
+    stars: [26350, 34400, 41250],
     script: (s) => every(s, 18, 500, 48, (i) => s.psdFault(i % 2 ? 'NAC' : 'OLY')),
   },
   {
     id: 'l6', num: 6, title: '乘客緊急掣', brief: '列車上有人按緊急掣，點擊列車派員處理，別讓後面塞車。',
     dur: 540, run: { A: 5, T: 7 }, depot: { A: 1, T: 3 }, parked: 'T', feat: { rescue: '*' }, prio: 0,
     demand: () => 1.0, clock: [16.5, 19.5],
-    stars: [33850, 44150, 53000],
+    stars: [27100, 35350, 42450],
     script: (s) => every(s, 15, 510, 30, () => s.alarmRandom()),
   },
   {
@@ -108,7 +107,7 @@ export const LEVELS: LevelDef[] = [
     dur: 540, run: { A: 5, T: 7 }, depot: { A: 1, T: 3 },
     feat: { turnback: true, signals: ['TSY_T', 'TSY_A', 'SUN_UP', 'SUN_A'], dispatch: true }, prio: 0.5,
     demand: () => 1.3, clock: [14, 17],
-    stars: [28150, 33300, 37750],
+    stars: [18250, 22900, 26900],
     script: (s) => {
       s.setWind(true);
       // typhoon: few people travel to Tung Chung, but the airport is full of stranded passengers
@@ -121,7 +120,7 @@ export const LEVELS: LevelDef[] = [
     id: 'l8', num: 8, title: '博覽館散場潮', brief: '演唱會完場，把空車直接拖到博覽館站接走人潮；迪士尼煙花完場，欣澳亦會迫爆。',
     dur: 540, run: { A: 5, T: 6 }, depot: { A: 5, T: 2 }, parked: 'T', feat: { rescue: ['AWE', 'SUN'] }, prio: 0,
     demand: () => 1.25, clock: [21, 24],
-    stars: [42500, 46250, 49450],
+    stars: [32850, 34850, 36550],
     script: (s) => {
       s.at(2, () => s.alert('博覽館演唱會即將散場，預備空車'));
       every(s, 14, 490, 46, (i) => s.wave('AWE', 'A', 0, 110 + (i % 3) * 30, 22, 20, '博覽館散場人潮即將湧到月台'));
@@ -134,7 +133,7 @@ export const LEVELS: LevelDef[] = [
     dur: 540, run: { A: 4, T: 6 }, depot: { A: 1, T: 1 },
     feat: { signals: ['TSY_T', 'TSY_A', 'SUN_UP', 'SUN_A'], turnback: true, withdraw: true }, prio: 0.3,
     demand: () => 1.0, clock: [9.5, 12.5],
-    stars: [18750, 24450, 29350],
+    stars: [14100, 18350, 22050],
     script: (s) => {
       s.setClosed('bridgeDN', true);
       s.at(1.5, () => s.alert('青馬大橋下行綫封閉：拖列車到對面路軌', 'warn'));
@@ -149,7 +148,7 @@ export const LEVELS: LevelDef[] = [
     dur: 600, run: { A: 5, T: 7 }, depot: { A: 3, T: 3 },
     feat: { dispatch: true, rescue: '*', turnback: true, withdraw: true }, prio: 0,
     demand: () => 1.15, clock: [17, 20],
-    stars: [41750, 54450, 65350],
+    stars: [33150, 43250, 51900],
     script: (s) => {
       s.at(1.5, () => s.alert('繁忙時間開始，全綫戒備'));
       every(s, 40, 560, 105, (i) => s.faultRandom(i % 2 ? 'A' : 'T'));
@@ -167,7 +166,7 @@ export const LEVELS: LevelDef[] = [
     dur: 540, run: { A: 4, T: 6 }, depot: { A: 1, T: 2 },
     feat: { signals: ['LAK_T', 'TSYW_UP', 'TSY_T'], turnback: true, dispatch: true }, prio: 0.3,
     demand: () => 1.0, clock: [10, 13],
-    stars: [23050, 30100, 36100],
+    stars: [17950, 23400, 28100],
     script: (s) => {
       s.setClosed('lakDN', true);
       s.at(1.5, () => s.alert('青衣道岔損毀：荔景至青衣下行綫封閉', 'warn'));
@@ -180,7 +179,7 @@ export const LEVELS: LevelDef[] = [
     posT: ['HOK_dp', 'TD_KOW', 'TD_NAC', 'TD_LAK', 'TU_LAK', 'TU_NAC', 'TU_OLY', 'TU_KOW'],
     feat: { turnback: true, depotLocked: true }, prio: 0,
     demand: () => 1.1, clock: [19.5, 22.5],
-    stars: [26400, 34450, 41350],
+    stars: [20950, 27300, 32750],
     script: (s) => {
       s.setClosed('bridgeDN', true);
       s.setClosed('bridgeUP', true);
@@ -204,7 +203,7 @@ export const LEVELS: LevelDef[] = [
     id: 'smis', num: 13, special: 'misroute', title: '東涌綫誤入機鐵軌', brief: '2007／2015／2023：人手扳道岔。點擊分岔口，確保每列車行啱軌，零誤入。',
     dur: 420, run: { A: 5, T: 7 }, depot: { A: 1, T: 1 }, feat: { points: true }, prio: 0,
     demand: () => 0.9, clock: [7.5, 10.5],
-    stars: [24800, 32350, 38850],
+    stars: [20450, 26700, 32000],
     script: (s) => s.at(1.5, () => s.alert('點分岔口扳道：青色往機場，橙色往東涌', 'warn')),
   },
 ];

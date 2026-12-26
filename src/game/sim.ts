@@ -179,6 +179,8 @@ const CAP: Record<Line, number> = { A: 80, T: 250 };
 export const PLAT_CAP: Record<Line, number> = { A: 55, T: 80 };
 /** A Disneyland Resort Line shuttle carries about 1,000. */
 export const DRL_CAP = 100;
+/** Cost of keeping one train out on the line, in simulation units (×10 passengers) per second. */
+export const RUN_COST = 0.15;
 /** Comfortable limit of one platform (one line, one direction), in simulation units. */
 export const platCap = (st: Station, line: Line) => PLAT_CAP[line] * (st.term ? 2 : 1);
 const dirOf = (heading: number): Dir => (heading > 0 ? 1 : 0);
@@ -275,7 +277,9 @@ export class Sim {
   sfx: string[] = [];
   fx: Fx[] = [];
   incoming: { st: string; line: Line; dir: Dir; at: number; lead: number }[] = [];
-  pen = { over: 0, prio: 0, incident: 0, misroute: 0 };
+  pen = { over: 0, prio: 0, incident: 0, misroute: 0, cost: 0 };
+  /** how passengers feel about the service right now: 0 (furious) – 100 (delighted), and why */
+  mood = { value: 100, text: '班次暢順，乘客滿意' };
   hint: Hint | null = null;
   hintDone = 0;
   rand: () => number;
@@ -1417,9 +1421,11 @@ export class Sim {
     }
     if (tr.state === 'cleared') {
       z.push({ kind: 'depot', x: NET.depotPos.x, y: NET.depotPos.y, label: '直飛回廠', exec: () => this.sendDepot(tr) });
-    } else if (this.feat.withdraw && tr.mission === 'service' && !tr.fault && !tr.alarm) {
+    } else if (this.feat.withdraw !== false && tr.mission === 'service' && !tr.fault && !tr.alarm) {
+      // too many trains out: any train can be told to put its passengers off at the next
+      // station and run back to the depot
       const np = this.nextPlatforms(tr).find((q) => this.patternStop(tr, q.e.station!) || q.e.term);
-      if (np) z.push({ kind: 'depot', x: NET.depotPos.x, y: NET.depotPos.y, label: '回廠', exec: () => this.orderClear(tr, np.e, true) });
+      if (np) z.push({ kind: 'depot', x: NET.depotPos.x, y: NET.depotPos.y, label: '清客回廠', exec: () => this.orderClear(tr, np.e, true) });
     }
     if (this.feat.control !== false && tr.mission === 'service' && tr.state !== 'cleared' && !tr.fault && !tr.alarm && !tr.empty) {
       // Drag to any station: put passengers off at the next station, then run there empty and non-stop
@@ -1648,6 +1654,60 @@ export class Sim {
 
   // ------------------------------------------------------------ main step
 
+  /** trains out on the line (everything except spares stabled in the depot or a siding) */
+  get running(): number {
+    let n = 0;
+    for (const tr of this.trains) if (tr.state !== 'parked') n++;
+    return n;
+  }
+
+  /** Passenger sentiment, from platform crowding, packed trains and unresolved incidents. */
+  private feel(dt: number) {
+    let plats = 0;
+    let fill = 0;
+    let worst = 0;
+    let worstName = '';
+    let overs = 0;
+    for (const s of NET.stations) {
+      for (const ln of ['A', 'T'] as const) {
+        if (s.rate[ln] <= 0) continue;
+        for (const d of [0, 1] as const) {
+          if (d === 0 ? s.up[ln] <= 0 : s.up[ln] >= 1) continue;
+          if (this.isSuspended(s.id, ln, d)) continue;
+          const f = this.crowd[s.id][ln][d] / platCap(s, ln);
+          plats++;
+          fill += Math.min(1, f);
+          if (f > 1) overs++;
+          if (f > worst) {
+            worst = f;
+            worstName = s.name;
+          }
+        }
+      }
+    }
+    let packed = 0;
+    let serving = 0;
+    let trouble = 0;
+    for (const tr of this.trains) {
+      if (tr.fault === 1 || tr.alarm === 1) trouble++;
+      if (tr.mission !== 'service' || tr.empty) continue;
+      serving++;
+      packed += Math.max(0, tr.load / tr.cap - 0.75) / 0.25;
+    }
+    for (const id in this.psd) if (this.psd[id].state === 'fault') trouble++;
+    const avg = plats ? fill / plats : 0;
+    const crush = serving ? packed / serving : 0;
+    const target = Math.max(0, 100 - 45 * Math.min(1, overs / 4) - 30 * avg - 20 * crush - 14 * Math.min(3, trouble));
+    this.mood.value += (target - this.mood.value) * Math.min(1, dt / 4);
+    this.mood.text =
+      overs > 0 ? `${worstName}月台迫爆，乘客鼓譟`
+      : trouble > 0 ? '列車受阻，乘客開始不耐煩'
+      : crush > 0.4 ? '車廂太迫，有人上唔到車'
+      : avg > 0.45 ? '等車時間偏長，月台漸多人'
+      : this.running === 0 ? '未有列車服務'
+      : avg < 0.2 ? '班次暢順，乘客滿意' : '服務大致正常';
+  }
+
   get score(): number {
     return Math.max(0, Math.round(this.delivered - this.penalty)) * PAX;
   }
@@ -1727,7 +1787,10 @@ export class Sim {
       if (tr.alarm === 1 && tr.state === 'dwell') this.pen.incident += 1.5 * dt;
       if (tr.fault === 1 && tr.mission !== 'clear') this.pen.incident += 1.2 * dt;
     }
-    this.penalty = this.pen.over + this.pen.prio + this.pen.incident + this.pen.misroute;
+    // every train out on the line costs money to run, whether or not it is carrying anyone
+    this.pen.cost += this.running * RUN_COST * dt;
+    this.penalty = this.pen.over + this.pen.prio + this.pen.incident + this.pen.misroute + this.pen.cost;
+    this.feel(dt);
     while (this.incoming.length && this.incoming[0].at <= this.t) this.incoming.shift();
 
     this.hintT -= dt;

@@ -1037,9 +1037,11 @@ export class Renderer {
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 3;
     ctx.strokeStyle = TH.halo;
-    ctx.strokeText('小蠔灣車廠', lp.x, lp.y);
+    // the depot's name, with how many trains are out: each one costs money to run
+    const dlabel = ui.demo ? '小蠔灣車廠' : `小蠔灣車廠 · 綫上 ${sim.running} 列`;
+    ctx.strokeText(dlabel, lp.x, lp.y);
     ctx.fillStyle = sim.feat.depotLocked ? TH.inkDim : TH.ink;
-    ctx.fillText('小蠔灣車廠', lp.x, lp.y);
+    ctx.fillText(dlabel, lp.x, lp.y);
   }
 
   private drawStations(sim: Sim, t: number, pulse: number) {
@@ -1456,6 +1458,11 @@ export class Renderer {
     const lite = faulty ? '#ffe9c2' : out ? '#93a3ba' : cross ? (tr.serve === 'A' ? '#00d9e6' : '#ffa23e')
       : tr.empty ? (isA ? '#12b6c2' : '#ff9a36') : isA ? '#d5fbff' : '#fff0d8';
     const fill = tr.empty || cross ? 1 : 0.28 + 0.72 * clamp(tr.load / tr.cap, 0, 1);
+    const inService = !faulty && !out && !tr.empty;
+    const ratio = clamp(tr.load / tr.cap, 0, 1);
+    const mix = (a: number[], b: number[], k: number) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k)).join(',')})`;
+    const pale = cross ? (tr.serve === 'A' ? [150, 240, 246] : [255, 214, 160]) : isA ? [213, 251, 255] : [255, 240, 216];
+    const loadCol = ratio < 0.5 ? mix(pale, [255, 214, 64], ratio / 0.5) : mix([255, 214, 64], [255, 62, 80], (ratio - 0.5) / 0.5);
     for (let k = tr.cars.length - 1; k >= 0; k--) {
       const car = tr.cars[k];
       const p = this.w2s(car.x, car.y);
@@ -1480,12 +1487,18 @@ export class Renderer {
       ctx.lineWidth = 1;
       ctx.strokeStyle = 'rgba(4,10,20,0.7)';
       ctx.stroke();
-      // lit roof strip (brighter = fuller)
-      rr(ctx, -cl / 2 + cl * 0.13, -cw * 0.19, cl * 0.74, cw * 0.38, cw * 0.19);
-      ctx.globalAlpha = fill;
-      ctx.fillStyle = lite;
-      ctx.fill();
-      ctx.globalAlpha = 1;
+      // The middle of each car shows how full the train is: pale when there is room,
+      // yellow as it fills, red when it is packed. The rim keeps the line's colour.
+      rr(ctx, -cl / 2 + cl * 0.11, -cw * 0.27, cl * 0.78, cw * 0.54, cw * 0.24);
+      if (inService) {
+        ctx.fillStyle = loadCol;
+        ctx.fill();
+      } else {
+        ctx.globalAlpha = fill;
+        ctx.fillStyle = lite;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
       if (k === 0) {
         ctx.fillStyle = '#fffbe8';
         ctx.beginPath();

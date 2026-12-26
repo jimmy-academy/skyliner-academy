@@ -124,7 +124,9 @@ export function bot(s: Sim) {
     if (disp.length && s.feat.dispatch && s.t - lastDispatch > 9) {
       const run = s.trains.filter((t) => t.line === d.line && t.mission === 'service').length;
       const want = d.line === 'A' ? 5 : 7;
-      if (run < want) {
+      // only when that line's platforms are actually filling up: every train out costs money
+      const need = NET.stations.some((st) => st.rate[d.line] > 0 && s.pressure(st.id, d.line).p > 0.3);
+      if (run < want && (need || run < 2)) {
         lastDispatch = s.t;
         disp[Math.floor(s.t / 9) % 2].exec();
       }
