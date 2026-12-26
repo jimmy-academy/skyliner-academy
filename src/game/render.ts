@@ -23,6 +23,8 @@ export interface DragUI {
   zones: Zone[];
   hot: Zone | null;
   line: Line;
+  /** station whose direction targets are opened out, because the finger is near it */
+  near: string | null;
 }
 
 export interface UI {
@@ -1044,7 +1046,7 @@ export class Renderer {
 
     if (ui.drag) {
       // quieten the map so the drop targets are the only bright things on screen
-      ctx.fillStyle = TH.day ? 'rgba(236,243,248,0.6)' : 'rgba(3,8,18,0.58)';
+      ctx.fillStyle = TH.day ? 'rgba(236,243,248,0.4)' : 'rgba(3,8,18,0.36)';
       ctx.fillRect(0, 0, this.W, this.H);
       this.drawDrag(ui.drag, t, ui.top);
     }
@@ -1749,23 +1751,82 @@ export class Renderer {
     }
   }
 
+  /** True for a per-station, per-direction drop target (there are many: they open out one station at a time). */
+  static stationZone(zn: Zone): boolean {
+    return !!zn.st && zn.dir !== undefined;
+  }
+
+  /**
+   * Screen position of a drop target. A station's two direction targets sit either side of
+   * the track; they are pushed apart to a fixed distance so they never overlap when zoomed out.
+   */
+  zonePos(zn: Zone): Pt {
+    const p = this.w2s(zn.x, zn.y);
+    if (!Renderer.stationZone(zn)) return p;
+    const st = NET.st(zn.st!);
+    const c = this.w2s(st.x, st.y);
+    const dx = p.x - c.x;
+    const dy = p.y - c.y;
+    const l = Math.hypot(dx, dy);
+    if (l < 1 || l >= 30) return p;
+    return { x: c.x + (dx / l) * 30, y: c.y + (dy / l) * 30 };
+  }
+
   private drawDrag(d: DragUI, t: number, top: number) {
     const ctx = this.ctx;
+    // Stations: one quiet marker each. Only the station under the finger opens out into its
+    // direction targets, so a long line does not turn into a wall of circles.
+    const groups = new Map<string, Zone[]>();
     for (const zn of d.zones) {
-      const p = this.w2s(zn.x, zn.y);
+      if (!Renderer.stationZone(zn)) continue;
+      const g = groups.get(zn.st!);
+      if (g) g.push(zn);
+      else groups.set(zn.st!, [zn]);
+    }
+    for (const [id, g] of groups) {
+      if (id === d.near) continue;
+      const st = NET.st(id);
+      const c = this.w2s(st.x, st.y);
+      const urgent = g.some((q) => !q.minor);
+      const col = this.zoneColor(g.find((q) => !q.minor) || g[0], d.line);
+      if (urgent) {
+        // a crowded platform that wants a train: a pulsing ring
+        const r = 12 + 2.2 * Math.sin(t * 5 + st.x);
+        ctx.globalCompositeOperation = TH.blend;
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(this.glow[TH.day ? 'D' : 'W'], c.x - r * 2, c.y - r * 2, r * 4, r * 4);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = col;
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, urgent ? 4.6 : 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = TH.day ? 'rgba(255,255,255,0.9)' : 'rgba(6,14,28,0.9)';
+      ctx.stroke();
+    }
+    for (const zn of d.zones) {
+      const stz = Renderer.stationZone(zn);
+      if (stz && zn.st !== d.near) continue;
+      const p = this.zonePos(zn);
       const hot = zn === d.hot;
       const col = this.zoneColor(zn, d.line);
-      // stations a train can be dragged back to are many and close together: keep them small until chosen
-      const small = !!zn.minor && !hot;
-      const r = hot ? 30 : small ? 14 + 1.2 * Math.sin(t * 5 + zn.x) : 21 + 3 * Math.sin(t * 5 + zn.x);
+      const small = stz && !hot;
+      const r = hot ? 26 : small ? 17 : 19 + 2 * Math.sin(t * 5 + zn.x);
       ctx.globalCompositeOperation = TH.blend;
-      ctx.globalAlpha = hot ? 0.9 : 0.5;
+      ctx.globalAlpha = hot ? 0.9 : 0.45;
       ctx.drawImage(this.glow[TH.day ? 'D' : 'W'], p.x - r * 2, p.y - r * 2, r * 4, r * 4);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = hot ? `rgba(${TH.ui},0.2)` : TH.day ? 'rgba(255,255,255,0.7)' : 'rgba(6,14,28,0.72)';
+      ctx.fillStyle = hot ? `rgba(${TH.ui},0.2)` : TH.day ? 'rgba(255,255,255,0.78)' : 'rgba(6,14,28,0.78)';
       ctx.fill();
       ctx.lineWidth = hot ? 3 : 2;
       ctx.setLineDash(hot || small ? [] : [5, 5]);
@@ -1774,14 +1835,14 @@ export class Renderer {
       ctx.stroke();
       ctx.setLineDash([]);
       // an arrow in each station target shows which way the train will run from there
-      if (zn.st && zn.dir !== undefined) {
-        const st = NET.st(zn.st);
+      if (stz) {
+        const st = NET.st(zn.st!);
         const wx = -st.ny;
         const wy = st.nx;
         const sg = zn.dir ? 1 : -1;
         const ax = (wx * this.cos - wy * this.sin) * sg;
         const ay = (wx * this.sin + wy * this.cos) * sg;
-        const k = hot ? 1.7 : 1.15;
+        const k = hot ? 1.7 : 1.25;
         ctx.beginPath();
         ctx.moveTo(p.x + ax * 5.4 * k, p.y + ay * 5.4 * k);
         ctx.lineTo(p.x - ax * 3.8 * k - ay * 3.2 * k, p.y - ay * 3.8 * k + ax * 3.2 * k);
@@ -1805,7 +1866,7 @@ export class Renderer {
       ctx.setLineDash([]);
     }
     // trajectory
-    const tgt = d.hot ? this.w2s(d.hot.x, d.hot.y) : { x: d.px, y: d.py };
+    const tgt = d.hot ? this.zonePos(d.hot) : { x: d.px, y: d.py };
     const s = this.w2s(d.sx, d.sy);
     const dx = tgt.x - s.x;
     const dy = tgt.y - s.y;
@@ -1850,13 +1911,14 @@ export class Renderer {
       ctx.stroke();
     }
     for (const zn of d.zones) {
-      const p = this.w2s(zn.x, zn.y);
       const hot = zn === d.hot;
-      if (zn.minor && !hot) continue;
-      this.badge(p.x, p.y - (hot ? 44 : 35), zn.label, this.zoneColor(zn, d.line), hot);
+      // station targets say what they do in the readout at the top; the few others carry a label
+      if (Renderer.stationZone(zn) && !hot) continue;
+      const p = this.zonePos(zn);
+      this.badge(p.x, p.y - (hot ? 40 : 33), zn.label, this.zoneColor(zn, d.line), hot);
     }
     // What a drop here will do, spelled out where a finger never covers it.
-    const msg = d.hot ? `${d.hot.st ? NET.st(d.hot.st).name + '　' : ''}${d.hot.label}` : '拖到光圈上放手';
+    const msg = d.hot ? `${d.hot.st ? NET.st(d.hot.st).name + '　' : ''}${d.hot.label}` : '拖到車站或光圈上放手';
     ctx.font = `700 ${d.hot ? 16 : 13.5}px ${FONT}`;
     const mw = ctx.measureText(msg).width + 30;
     const mh = d.hot ? 36 : 30;

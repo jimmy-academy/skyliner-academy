@@ -342,7 +342,7 @@ export function buildEAL(): Net {
     chip: { A: scr(5.7, 1.15), T: scr(5.7, -0.95) },
     chipAnchor: { A: M.off(mid + 0.45, -2.3 * U), T: M.off(mid - 0.45, -2.3 * U) },
     depotLabel: scr(5.7, 2.35),
-    zoneUp: M.off((k + w) / 2, 0),
+    zoneUp: M.off(k + (w - k) * 0.6, 0),
     zoneDn: M.off(u + 1.6, 0),
     sets,
     stubs: { E: ['htlE', 'htlE_out', 'htlE_in'], W: ['htlW', 'htlW_out', 'htlW_in'] },

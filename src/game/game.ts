@@ -435,16 +435,34 @@ export class Game {
 
   private beginDrag(c: Cand, x: number, y: number) {
     const src = c.kind === 'train' ? { x: c.train.x, y: c.train.y } : NET.chip[c.dt.line];
-    this.ui.drag = { sx: src.x, sy: src.y, px: x, py: y, zones: c.zones, hot: null, line: c.kind === 'train' ? c.train.line : c.dt.line };
+    this.ui.drag = { sx: src.x, sy: src.y, px: x, py: y, zones: c.zones, hot: null, near: null, line: c.kind === 'train' ? c.train.line : c.dt.line };
     audio.play('pick');
-    // bring every drop zone into view
+    this.pushHud();
+    // Keep the player's view. Only if almost nothing can be dropped on from here, show the whole line;
+    // otherwise far stations are reached by dragging to the edge of the screen, which scrolls the map.
     const m = 36;
-    const off = c.zones.some((zn) => {
+    const seen = c.zones.filter((zn) => {
       const p = this.r.w2s(zn.x, zn.y);
-      return p.x < m || p.x > this.r.W - m || p.y < this.pad.t + 70 || p.y > this.r.H - m;
-    });
-    if (off) this.camT = this.fitCam();
+      return p.x >= m && p.x <= this.r.W - m && p.y >= this.pad.t + 70 && p.y <= this.r.H - m;
+    }).length;
+    if (seen < Math.min(3, c.zones.length)) this.camT = this.fitCam();
     this.updateHot();
+  }
+
+  /** While dragging, holding the finger near an edge of the screen scrolls the map that way. */
+  private edgeScroll(dt: number) {
+    const d = this.ui.drag;
+    if (!d || this.camT) return;
+    const W = this.r.W;
+    const H = this.r.H;
+    const m = 46;
+    const top = this.pad.t + 96;
+    const push = (v: number, lo: number, hi: number) => (v < lo ? (v - lo) / m : v > hi ? (v - hi) / m : 0);
+    const vx = clamp(push(d.px, m, W - m), -1, 1);
+    const vy = clamp(push(d.py, top, H - this.pad.b - 64), -1, 1);
+    if (!vx && !vy) return;
+    const sp = 420 * dt;
+    this.panBy(-vx * sp, -vy * sp);
   }
 
   private updateHot() {
@@ -454,11 +472,32 @@ export class Game {
       d.sx = this.press.cand.train.x;
       d.sy = this.press.cand.train.y;
     }
-    let best: Zone | null = null;
-    let bd = 66;
+    // 1. the station nearest the finger opens out into its direction targets
+    let near: string | null = null;
+    let nd = 46;
+    const seenSt = new Set<string>();
     for (const zn of d.zones) {
-      const p = this.r.w2s(zn.x, zn.y);
+      if (!Renderer.stationZone(zn) || seenSt.has(zn.st!)) continue;
+      seenSt.add(zn.st!);
+      const st = NET.st(zn.st!);
+      const p = this.r.w2s(st.x, st.y);
       const dist = Math.hypot(p.x - d.px, p.y - d.py);
+      if (dist < nd) {
+        nd = dist;
+        near = zn.st!;
+      }
+    }
+    d.near = near;
+    // 2. among that station's targets and the other (labelled) ones, the closest wins
+    let best: Zone | null = null;
+    let bd = 56;
+    for (const zn of d.zones) {
+      const stz = Renderer.stationZone(zn);
+      if (stz && zn.st !== near) continue;
+      const p = this.r.zonePos(zn);
+      let dist = Math.hypot(p.x - d.px, p.y - d.py);
+      // on the station itself, lean towards the platform that needs a train
+      if (stz && !zn.minor) dist -= 8;
       if (dist < bd) {
         bd = dist;
         best = zn;
@@ -483,7 +522,8 @@ export class Game {
       dur: s.dur,
       speed: this.speed,
       paused: this.paused,
-      alert: s.alertMsg,
+      // while a train is being dragged the top of the screen belongs to the drop readout
+      alert: this.ui.drag ? null : s.alertMsg,
       demo: this.demo,
     });
   }
@@ -506,7 +546,10 @@ export class Game {
       for (const f of sim.fx) f.t += dt;
       sim.fx = sim.fx.filter((f) => f.t < 1.3);
     }
-    if (this.ui.drag) this.updateHot();
+    if (this.ui.drag) {
+      this.edgeScroll(dt);
+      this.updateHot();
+    }
 
     // camera
     const cam = this.r.cam;
