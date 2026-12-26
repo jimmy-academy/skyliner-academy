@@ -4,7 +4,7 @@
 
 import { NET, Edge, U, Line } from './network';
 import { RUNWAYS, TERMINALS, ROAD_BRIDGES, TCL_MAP, MapDef, ll } from './mapdata';
-import { EAL_MAP, RACECOURSE } from './mapdata-eal';
+import { EAL_MAP } from './mapdata-eal';
 import { Pt, clamp } from './geom';
 import { Sim, Train, Zone, PAX, DRL_CAP, platCap, Trav, DepotTrain } from './sim';
 
@@ -621,7 +621,8 @@ export class Renderer {
 
   /** Sha Tin Racecourse: the turf and all-weather ovals beside the loop line. */
   private drawRacecourse(ctx: CanvasRenderingContext2D, px: number) {
-    const R = RACECOURSE;
+    const R = NET.racecourse;
+    if (!R) return;
     ctx.save();
     ctx.translate(R.c.x, R.c.y);
     ctx.rotate(R.ang);
@@ -1218,8 +1219,10 @@ export class Renderer {
       // One row per line; in each row one cell per direction: an arrow pointing the way
       // those passengers want to travel, how many are waiting, and a fill gauge.
       const rows: { ln: 'A' | 'T'; dirs: (0 | 1)[] }[] = [];
+      // a station that is shut (the Racecourse outside race days) shows its name only, dimmed
+      const shut = sim.suspended.has(st.id) && NET.info.eventOnly.includes(st.id);
       for (const ln of ['A', 'T'] as const) {
-        if (st.rate[ln] <= 0) continue;
+        if (st.rate[ln] <= 0 || shut) continue;
         const dirs: (0 | 1)[] = [];
         if (st.up[ln] > 0) dirs.push(0);
         if (st.up[ln] < 1) dirs.push(1);
@@ -1244,7 +1247,7 @@ export class Renderer {
       ctx.lineWidth = 3.2;
       ctx.strokeStyle = TH.halo;
       ctx.strokeText(st.name, x0, y0);
-      ctx.fillStyle = anyOver ? TH.inkOver : TH.ink;
+      ctx.fillStyle = shut ? TH.inkDim : anyOver ? TH.inkOver : TH.ink;
       ctx.fillText(st.name, x0, y0);
       // screen direction of travel away from Hong Kong at this station
       const wx = -st.ny;
@@ -1496,8 +1499,10 @@ export class Renderer {
     }
     if (sim.feat.points) {
       for (const p of NET.points) {
+        if (!sim.ptsOn(p)) continue;
         const e = p.opts[p.set];
-        const col = p.set === 0 ? COL.A : COL.T;
+        // free points (either route is fine): white for the main line, amber for the loop
+        const col = p.free ? (p.set === 0 ? '#eaf4ff' : '#ffd166') : p.set === 0 ? COL.A : COL.T;
         ctx.beginPath();
         const n = Math.min(e.poly.pts.length, 14);
         this.poly(e.poly.pts.slice(0, n));
@@ -1514,7 +1519,7 @@ export class Renderer {
         ctx.stroke();
         const rr2 = 11 + 1.5 * Math.sin(t * 4);
         ctx.globalCompositeOperation = TH.blend;
-        ctx.drawImage(this.glow[p.set === 0 ? 'A' : 'T'], c.x - 26, c.y - 26, 52, 52);
+        ctx.drawImage(this.glow[p.free ? (p.set === 0 ? 'W' : 'Y') : p.set === 0 ? 'A' : 'T'], c.x - 26, c.y - 26, 52, 52);
         ctx.globalCompositeOperation = 'source-over';
         ctx.beginPath();
         ctx.arc(c.x, c.y, rr2, 0, Math.PI * 2);
@@ -1527,7 +1532,7 @@ export class Renderer {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = col;
-        ctx.fillText(p.set === 0 ? '機' : '東', c.x, c.y + 0.5);
+        ctx.fillText(p.names[p.set][0], c.x, c.y + 0.5);
       }
     }
   }
@@ -1603,6 +1608,12 @@ export class Renderer {
       // The middle of each car shows how full the train is: pale when there is room,
       // yellow as it fills, red when it is packed. The rim keeps the line's colour.
       rr(ctx, -cl / 2 + cl * 0.11, -cw * 0.27, cl * 0.78, cw * 0.54, cw * 0.24);
+      if (NET.info.firstClass && k === 1 && !faulty && !out) {
+        // East Rail: the first class car, with its gold band
+        ctx.fillStyle = '#f4c95d';
+        ctx.fill();
+        rr(ctx, -cl / 2 + cl * 0.22, -cw * 0.14, cl * 0.56, cw * 0.28, cw * 0.14);
+      }
       if (inService) {
         ctx.fillStyle = loadCol;
         ctx.fill();

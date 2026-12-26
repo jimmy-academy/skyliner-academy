@@ -38,11 +38,21 @@ export class Game {
     return NET;
   }
   private netId = 'tcl';
+  /** how far the camera centre may be panned (world km) */
+  private bounds = { x0: -30, x1: 6, y0: -12, y1: 6 };
 
   /** After a level starts: if it is on another network, switch map and colours. */
   private syncNet() {
     if (NET.id === this.netId) return;
     this.netId = NET.id;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const n of NET.nodes) {
+      x0 = Math.min(x0, n.x);
+      x1 = Math.max(x1, n.x);
+      y0 = Math.min(y0, n.y);
+      y1 = Math.max(y1, n.y);
+    }
+    this.bounds = { x0: x0 - 3, x1: x1 + 3, y0: y0 - 3, y1: y1 + 3 };
     this.r.setNet();
     this.r.cam.rot = this.rotFor();
   }
@@ -211,8 +221,9 @@ export class Game {
     add(NET.chip.T.x, NET.chip.T.y);
     add(NET.depotLabel.x, NET.depotLabel.y);
     if (NET.id === 'tcl') add(-24.3, -2.9); // keep the airport terminal and runways in the frame
-    const pt = this.pad.t + 72;
-    const pb = this.pad.b + 26;
+    // room for the HUD pill (and, on East Rail, the alert under it) and for the mood chip
+    const pt = this.pad.t + (NET.id === 'eal' ? 112 : 72);
+    const pb = this.pad.b + (NET.id === 'eal' ? 78 : 54);
     const pl = this.pad.l + 22;
     const pr = this.pad.r + 22;
     const z = Math.min((W - pl - pr) / (u1 - u0), (H - pt - pb) / (v1 - v0));
@@ -232,8 +243,8 @@ export class Game {
 
   private clampCam(c: Cam) {
     c.z = clamp(c.z, this.fitZ * 0.75, 260);
-    c.cx = clamp(c.cx, -30, 6);
-    c.cy = clamp(c.cy, -12, 6);
+    c.cx = clamp(c.cx, this.bounds.x0, this.bounds.x1);
+    c.cy = clamp(c.cy, this.bounds.y0, this.bounds.y1);
   }
 
   private panBy(dx: number, dy: number) {

@@ -3,7 +3,8 @@
 import { LEVELS } from '../src/game/levels';
 import { Sim } from '../src/game/sim';
 
-for (const id of ['l5', 'l6', 'l10', 's1998']) {
+const ids = process.argv.length > 2 ? process.argv.slice(2) : ['l5', 'l6', 'l10', 's1998'];
+for (const id of ids) {
   const s = new Sim({ ...LEVELS.find((l) => l.id === id)!, script: () => {} });
   const stuck = new Map<number, number>();
   let maxStuck = 0;

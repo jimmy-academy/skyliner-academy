@@ -31,14 +31,21 @@ const store = (s: Save) => {
   }
 };
 
-const MAIN = LEVELS.filter((l) => !l.special);
-const SPECIAL = LEVELS.filter((l) => l.special);
+type NetId = 'tcl' | 'eal';
+const netOf = (l: LevelDef): NetId => l.net || 'tcl';
+const NETS: { id: NetId; name: string }[] = [
+  { id: 'tcl', name: '機場快綫＋東涌綫' },
+  { id: 'eal', name: '東鐵綫' },
+];
+/** level ids are a letter for the line followed by the level number */
+const PREFIX: Record<NetId, string> = { tcl: 'l', eal: 'e' };
 
 const unlocked = (lv: LevelDef, sv: Save): boolean => {
   if (sv.free) return true;
-  if (lv.special) return (sv.stars.l5 || 0) >= 1;
+  const pre = PREFIX[netOf(lv)];
+  if (lv.special) return (sv.stars[`${pre}5`] || 0) >= 1;
   if (lv.num === 1) return true;
-  return (sv.stars[`l${lv.num - 1}`] || 0) >= 1;
+  return (sv.stars[`${pre}${lv.num - 1}`] || 0) >= 1;
 };
 
 const fmt = (s: number) => {
@@ -73,7 +80,8 @@ export default function App() {
   const [screen, setScreen] = useState<'menu' | 'play' | 'result'>('menu');
   const [sel, setSel] = useState<string>(() => {
     const sv = loadSave();
-    const next = MAIN.find((l) => !(sv.stars[l.id] >= 1)) || MAIN[MAIN.length - 1];
+    const first = LEVELS.filter((l) => !l.special && netOf(l) === 'tcl');
+    const next = first.find((l) => !(sv.stars[l.id] >= 1)) || first[first.length - 1];
     return next.id;
   });
   const [level, setLevel] = useState<LevelDef | null>(null);
@@ -166,6 +174,16 @@ export default function App() {
 
   const g = game.current;
   const cur = LEVELS.find((l) => l.id === sel)!;
+  const net = netOf(cur);
+  const MAIN = LEVELS.filter((l) => !l.special && netOf(l) === net);
+  const SPECIAL = LEVELS.filter((l) => l.special && netOf(l) === net);
+  const pickNet = (id: NetId) => {
+    if (id === net) return;
+    const list = LEVELS.filter((l) => netOf(l) === id && !l.special);
+    // the first level not yet passed, or the first one
+    const next = list.find((l) => unlocked(l, save) && !(save.stars[l.id] >= 1)) || list[0];
+    setSel(next.id);
+  };
   // Goal bar: passengers carried so far against the three star targets. The first
   // star takes the first 60% of the bar so the three targets never crowd together.
   const rate = (() => {
@@ -181,7 +199,7 @@ export default function App() {
   })();
   const playing = screen === 'play' && hud && !hud.demo && level;
   const inProgress = !!level && !!hud && !hud.demo && screen === 'menu' && hud.left > 0;
-  const nextLevel = level ? LEVELS.find((l) => l.num === level.num + 1) : null;
+  const nextLevel = level ? LEVELS.find((l) => !l.special && netOf(l) === netOf(level) && l.num === level.num + 1) : null;
 
   return (
     <div className={day ? 'app day' : 'app'}>
@@ -192,7 +210,7 @@ export default function App() {
           <div className="hud">
             <div className="pill">
               <button className="lv" onClick={openMenu} aria-label="選擇關卡">
-                {level.special ? '特' : `L${level.num}`}
+                {level.special ? '特' : `${netOf(level) === 'eal' ? 'E' : 'L'}${level.num}`}
               </button>
               <div className="goal" aria-label="載客目標">
                 <div className="track">
@@ -259,9 +277,21 @@ export default function App() {
             <div className="head">
               <div>
                 <h1>青衣車務控制中心</h1>
-                <p className="sub">
-                  <i className="dot a" />機場快綫<i className="dot t" />東涌綫
-                </p>
+                <div className="lines" role="tablist" aria-label="選擇綫路">
+                  {NETS.map((q) => (
+                    <button key={q.id} role="tab" aria-selected={q.id === net} className={q.id === net ? `on ${q.id}` : q.id} onClick={() => pickNet(q.id)}>
+                      {q.id === 'tcl' ? (
+                        <>
+                          <i className="dot a" />
+                          <i className="dot t" />
+                        </>
+                      ) : (
+                        <i className="dot e" />
+                      )}
+                      {q.name}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="opts">
                 <button className="free" onClick={toggleDay} aria-label="切換日間或夜間地圖">

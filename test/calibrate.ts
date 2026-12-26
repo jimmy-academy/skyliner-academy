@@ -19,7 +19,9 @@ const run = (id: string, useBot: boolean) => {
   return s.score;
 };
 const r50 = (v: number) => Math.round(v / 50) * 50;
+const pick = process.argv[2];
 for (const lv of LEVELS) {
+  if (pick && !lv.id.startsWith(pick)) continue;
   const idle = run(lv.id, false);
   const b = run(lv.id, true);
   const lo = Math.max(idle, 0.5 * b);

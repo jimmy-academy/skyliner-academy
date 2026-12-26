@@ -489,6 +489,42 @@ h1 {
   box-shadow: 0 0 8px var(--tcl);
 }
 
+.lines {
+  margin-top: 9px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lines button {
+  height: 30px;
+  padding: 0 11px 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 15px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--mute);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+}
+
+.lines button.on {
+  color: #f1f6ff;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+.lines .dot.t {
+  margin-left: 0;
+}
+
+.dot.e {
+  background: #53b7e8;
+  box-shadow: 0 0 8px #53b7e8;
+}
+
 .free {
   flex: none;
   height: 30px;

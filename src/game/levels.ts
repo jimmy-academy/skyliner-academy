@@ -206,4 +206,151 @@ export const LEVELS: LevelDef[] = [
     stars: [20450, 26700, 32000],
     script: (s) => s.at(1.5, () => s.alert('點分岔口扳道：青色往機場，橙色往東涌', 'warn')),
   },
+  // ------------------------------------------------------------ East Rail Line
+  {
+    id: 'e1', net: 'eal', num: 1, title: '晨早出廠', brief: '把列車由何東樓車廠拖到正綫，開出東鐵綫頭班車。羅湖、落馬洲兩個方向都要有車。',
+    dur: 480, run: { A: 0, T: 0 }, depot: { A: 4, T: 6 }, feat: { dispatch: true }, prio: 0,
+    demand: () => 1.0, clock: [5.5, 8.5],
+    stars: [24600, 32100, 38550],
+    script: (s) => {
+      s.at(1.5, () => s.alert('把列車由何東樓車廠拖到正綫出車'));
+    },
+    hint: (s) => (s.hintDone < 3 ? depotHint(s, null, s.hintDone % 2 ? NET.zoneDn : NET.zoneUp) : null),
+  },
+  {
+    id: 'e2', net: 'eal', num: 2, title: '口岸人潮', brief: '假期晚上，羅湖、落馬洲入境人潮一浪接一浪。把車廠的空車直接拖去口岸接人。',
+    dur: 480, run: { A: 3, T: 6 }, depot: { A: 4, T: 6 }, feat: { rescue: ['LOW', 'LMC'] }, prio: 0,
+    demand: () => 0.9, clock: [18, 21],
+    stars: [74350, 79850, 84550],
+    script: (s) => {
+      s.at(1.5, () => s.alert('把空車由車廠拖到羅湖或落馬洲接人'));
+      every(s, 12, 430, 40, (i) => {
+        if (i % 3 === 2) s.wave('LMC', 'A', 0, 520, 26, 50, '落馬洲口岸：入境人潮將至');
+        else s.wave('LOW', 'T', 0, 760, 26, 50, '羅湖口岸：入境人潮將至');
+      });
+    },
+    hint: (s) => {
+      if (s.hintDone >= 2) return null;
+      const inc = s.incoming[0];
+      if (!inc) return null;
+      return depotHint(s, inc.line, s.sidePos(inc.st, inc.dir));
+    },
+  },
+  {
+    id: 'e3', net: 'eal', num: 3, title: '賽馬日', brief: '沙田馬場散場。點擊沙田北面及大學南面的道岔，安排列車「經馬場」或「經火炭」，兩邊月台都不能迫爆。',
+    dur: 480, run: { A: 4, T: 7 }, depot: { A: 1, T: 2 }, feat: { race: true, points: ['P_RACN', 'P_RACS'] }, prio: 0,
+    demand: () => 0.9, clock: [16.5, 19.5],
+    stars: [81300, 92500, 102150],
+    script: (s) => {
+      s.at(1.5, () => s.alert('賽馬日：點擊道岔，安排列車經馬場或經火炭'));
+      every(s, 14, 430, 48, (i) => {
+        if (i % 4 === 3) s.wave('RAC', 'T', 1, 200, 26, 30, '馬場站：往羅湖、落馬洲人潮將至');
+        else s.wave('RAC', 'T', 0, 300, 28, 30, '馬場站：往金鐘人潮將至');
+      });
+    },
+  },
+  {
+    id: 'e4', net: 'eal', num: 4, title: '壞車清客回廠', brief: '把故障列車拖到下一站清客，再拖回何東樓車廠，然後出車補位。',
+    dur: 540, run: { A: 5, T: 9 }, depot: { A: 2, T: 3 }, parked: 'T', feat: { dispatch: true }, prio: 0,
+    demand: () => 1.0, clock: [9, 12],
+    stars: [52300, 68200, 81850],
+    script: (s) => every(s, 20, 490, 60, (i) => s.faultRandom(i % 3 === 1 ? 'A' : 'T')),
+  },
+  {
+    id: 'e5', net: 'eal', num: 5, title: '過海繁忙時間', brief: '早上往金鐘方向最迫：大圍（屯馬綫轉車）、九龍塘（觀塘綫轉車）、沙田月台人潮湧現，用空車救場或把列車拖回去接人。',
+    dur: 540, run: { A: 4, T: 7 }, depot: { A: 3, T: 5 }, parked: 'T', feat: { rescue: ['TAW', 'KOT', 'SHT'] }, prio: 0,
+    demand: () => 0.95, clock: [7.25, 10.25],
+    stars: [110850, 127100, 141050],
+    script: (s) => {
+      s.at(1.5, () => s.alert('過海繁忙時間：留意大圍、九龍塘、沙田往金鐘月台'));
+      every(s, 14, 480, 46, (i) => {
+        const k = i % 3;
+        if (k === 0) s.wave('TAW', 'T', 0, 700, 26, 40, '大圍站：屯馬綫轉車人潮將至');
+        else if (k === 1) s.wave('KOT', 'T', 0, 660, 26, 40, '九龍塘站：觀塘綫轉車人潮將至');
+        else s.wave('SHT', 'T', 0, 660, 26, 40, '沙田站：往金鐘人潮將至');
+      });
+    },
+  },
+  {
+    id: 'e6', net: 'eal', num: 6, title: '乘客緊急掣', brief: '列車上有人按緊急掣，點擊列車派員處理。沙田站有兩組月台，後面的列車會自動改用另一個月台。',
+    dur: 540, run: { A: 5, T: 9 }, depot: { A: 2, T: 3 }, parked: 'T', feat: { rescue: '*' }, prio: 0,
+    demand: () => 0.95, clock: [16.5, 19.5],
+    stars: [64150, 83700, 100400],
+    script: (s) => {
+      every(s, 15, 510, 30, () => s.alarmRandom());
+      every(s, 90, 480, 150, () => s.faultRandom('T'));
+    },
+  },
+  {
+    id: 'e7', net: 'eal', num: 7, title: '北上高峰・大埔墟折返', brief: '周末早上大批乘客北上過關。把列車改往較迫的口岸，並用「大埔墟折返」「旺角東折返」加密市區班次。',
+    dur: 540, run: { A: 3, T: 7 }, depot: { A: 3, T: 5 }, feat: { turnback: true, rescue: '*', dispatch: true }, prio: 0,
+    demand: () => 0.95, clock: [8.5, 11.5],
+    stars: [103300, 111850, 119150],
+    script: (s) => {
+      s.at(1.5, () => s.alert('北上高峰：把列車拖到羅湖或落馬洲可改變目的地'));
+      every(s, 14, 480, 40, (i) => {
+        const k = i % 4;
+        if (k === 0) s.wave('KOT', 'T', 1, 660, 26, 40, '九龍塘站：北上人潮將至');
+        else if (k === 1) s.wave('SHS', 'T', 1, 600, 26, 40, '上水站：過關人潮將至');
+        else if (k === 2) s.wave('TAW', 'T', 1, 640, 26, 40, '大圍站：北上人潮將至');
+        else s.wave('LMC', 'A', 0, 480, 26, 45, '落馬洲口岸：入境人潮將至');
+      });
+    },
+  },
+  {
+    id: 'e8', net: 'eal', num: 8, title: '終極大考驗', brief: '賽馬日傍晚繁忙時間：馬場散場、口岸入境人潮、壞車、緊急掣同時出現。',
+    dur: 600, run: { A: 5, T: 9 }, depot: { A: 3, T: 4 }, parked: 'T',
+    feat: { dispatch: true, race: true, points: ['P_RACN', 'P_RACS'], rescue: '*', turnback: true }, prio: 0,
+    demand: () => 0.95, clock: [17, 20],
+    stars: [79600, 103850, 124600],
+    script: (s) => {
+      s.at(1.5, () => s.alert('賽馬日繁忙時間：留意馬場、口岸及故障列車'));
+      every(s, 16, 560, 58, (i) => {
+        const k = i % 3;
+        if (k === 0) s.wave('RAC', 'T', 0, 460, 28, 30, '馬場站：往金鐘人潮將至');
+        else if (k === 1) s.wave('LOW', 'T', 0, 520, 26, 45, '羅湖口岸：入境人潮將至');
+        else s.wave('LMC', 'A', 0, 340, 26, 45, '落馬洲口岸：入境人潮將至');
+      });
+      every(s, 40, 540, 95, (i) => s.faultRandom(i % 2 ? 'A' : 'T'));
+      every(s, 25, 560, 60, () => s.alarmRandom());
+    },
+  },
+  {
+    id: 'e2019', net: 'eal', num: 11, special: '2019', title: '2019 紅磡出軌',
+    brief: '改編自 2019 年 9 月 17 日紅磡站列車出軌（當時未有過海段）：旺角東以南暫停，把每列南行列車拖到「旺角東折返」。',
+    dur: 540, run: { A: 4, T: 7 }, depot: { A: 2, T: 3 },
+    posA: ['DN_KOT', 'DN_SHT', 'DN_TAP', 'LMC_ap-', 'UP_FAN', 'UP_UNI', 'UP_TAW'],
+    posT: ['DN_TAW', 'DN_FOT', 'DN_UNI', 'DN_TWO', 'DN_SHS', 'LOW_ap-', 'UP_SHS', 'UP_TWO', 'UP_TAP', 'UP_FOT', 'UP_SHT', 'UP_KOT'],
+    feat: { turnback: true, rescue: '*' }, prio: 0,
+    demand: () => 1.0, clock: [8.5, 11.5],
+    stars: [57700, 75300, 90350],
+    script: (s) => {
+      s.setClosed('huhDN', true);
+      s.setClosed('huhUP', true);
+      // nothing runs south of Mong Kok East
+      for (const id of ['ADM', 'EXC', 'HUH', 'MKKT0']) s.suspended.add(id);
+      s.at(1.5, () => s.alert('紅磡站列車出軌：旺角東以南暫停，列車旺角東折返', 'warn'));
+      every(s, 30, 500, 70, (i) => {
+        if (i % 2) s.wave('KOT', 'T', 1, 420, 26, 35, '九龍塘站：改道乘客湧至');
+        else s.wave('MKK', 'T', 1, 420, 26, 35, '旺角東站：改道乘客湧至');
+      });
+    },
+  },
+  {
+    id: 'e2022', net: 'eal', num: 12, special: '2022', title: '2022 過海段通車日',
+    brief: '2022 年 5 月 15 日東鐵綫過海段通車，大批市民到金鐘、會展、紅磡試搭。用空車救場，保持全綫暢順。',
+    dur: 540, run: { A: 4, T: 6 }, depot: { A: 4, T: 5 }, parked: 'T', feat: { rescue: '*', dispatch: true }, prio: 0,
+    demand: () => 0.9, clock: [10, 13],
+    stars: [79850, 90000, 98650],
+    script: (s) => {
+      s.at(1.5, () => s.alert('過海段通車日：金鐘、會展、紅磡人潮湧現'));
+      every(s, 12, 500, 38, (i) => {
+        const k = i % 4;
+        if (k === 0) s.wave('ADM', 'T', 1, 820, 28, 45, '金鐘站：試搭過海段人潮將至');
+        else if (k === 1) s.wave('HUH', 'T', 0, 600, 26, 45, '紅磡站：往金鐘人潮將至');
+        else if (k === 2) s.wave('EXC', 'T', 1, 580, 26, 45, '會展站：北行人潮將至');
+        else s.wave('HUH', 'T', 1, 600, 26, 45, '紅磡站：北行人潮將至');
+      });
+    },
+  },
 ];

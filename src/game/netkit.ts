@@ -106,6 +106,8 @@ export interface Station {
   up: { A: number; T: number };
   stop: { A: boolean; T: boolean };
   term: boolean;
+  /** extra-large platforms (an event station): multiplies the comfortable platform load */
+  big?: number;
 }
 
 interface EdgeOpts {

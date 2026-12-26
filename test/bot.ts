@@ -30,12 +30,18 @@ export function bot(s: Sim) {
           const q = tr.route[j];
           d += q.e.len;
           if (q.d > 0 && q.e.to === p.node) {
-            if (!best || d < best.d) best = { d, line: tr.line };
+            if (!best || d < best.d) best = { d, line: tr.serve };
             break;
           }
         }
       }
-      if (best) p.set = best.line === 'A' ? 0 : 1;
+      if (!best) continue;
+      if (p.free) {
+        // via Fo Tan or via the Racecourse: whichever platform is the more crowded
+        const fot = Math.max(s.pressureDir('FOT', 'T', 0), s.pressureDir('FOT', 'T', 1));
+        const rac = Math.max(s.pressureDir('RAC', 'T', 0), s.pressureDir('RAC', 'T', 1));
+        p.set = rac > fot ? 1 : 0;
+      } else p.set = best.line === 'A' ? 0 : 1;
     }
   }
 
@@ -89,7 +95,10 @@ export function bot(s: Sim) {
     const turn = z.find((q) => q.kind === 'turnback');
     if (turn && tr.mission === 'service') {
       const e = tr.route[tr.ri].e;
-      if (s.bridgeShut && e.sense * tr.route[tr.ri].d > 0) turn.exec();
+      const shutTurn = z.find((q) => q.kind === 'turnback' && (!NET.info.shutSiding || q.label === NET.info.sidings[NET.info.shutSiding].label));
+      if (s.bridgeShut && e.sense * tr.route[tr.ri].d * NET.info.shutDir > 0) {
+        if (shutTurn && !tr.shortWork) shutTurn.exec();
+      }
       else if (s.wind && tr.line === 'T' && e.name === 'TD10') {
         if (!decided.has(tr.id)) {
           decided.add(tr.id);
@@ -123,9 +132,9 @@ export function bot(s: Sim) {
     const disp = z.filter((q) => q.kind === 'dispatch');
     if (disp.length && s.feat.dispatch && s.t - lastDispatch > 9) {
       const run = s.trains.filter((t) => t.line === d.line && t.mission === 'service').length;
-      const want = d.line === 'A' ? 5 : 7;
+      const want = NET.id === 'eal' ? (d.line === 'A' ? 5 : 9) : d.line === 'A' ? 5 : 7;
       // only when that line's platforms are actually filling up: every train out costs money
-      const need = NET.stations.some((st) => st.rate[d.line] > 0 && s.pressure(st.id, d.line).p > 0.3);
+      const need = NET.stations.some((st) => NET.info.line[d.line].order.includes(st.id) && s.pressure(st.id, d.line).p > 0.3);
       if (run < want && (need || run < 2)) {
         lastDispatch = s.t;
         disp[Math.floor(s.t / 9) % 2].exec();

@@ -388,6 +388,10 @@ function build(): Net {
     spare: 'SID',
     sidings: { SID: { st: 'TSY', label: '青衣折返' } },
     shut: ['bridgeDN', 'bridgeUP'],
+    shutDir: 1,
+    shutSiding: null,
+    eventOnly: [],
+    alight: 1.3,
     ends: (serve, heading) => (heading > 0 ? (serve === 'A' ? ['AWE', 'TUC'] : ['TUC', 'AWE']) : ['HOK']),
     exitGoal: (exit, line) => (exit === 'E' ? 'HOK' : line === 'A' ? 'AWE' : 'TUC'),
     exitFor: (st) => (st.c < D0 && st.cl === 'M' ? 'E' : 'W'),
@@ -459,6 +463,14 @@ export interface NetInfo {
   sidings: Record<string, { st: string; label: string }>;
   /** the pair of closures that cuts the line in two */
   shut: [string, string] | null;
+  /** heading (1 = away from the city) of a train running into that closure from the open side */
+  shutDir: 1 | -1;
+  /** where there are several sidings: the one trains turn at while the line is cut */
+  shutSiding: string | null;
+  /** stations that only open for events (the Racecourse) */
+  eventOnly: string[];
+  /** how readily passengers get off: the share alighting at a stop is this over the stops left */
+  alight: number;
   /** terminus a service train makes for, in order of preference */
   ends: (serve: Line, heading: number) => string[];
   exitGoal: (exit: 'E' | 'W', line: Line) => string;
@@ -491,6 +503,8 @@ export interface Net {
   st: (id: string) => Station;
   /** separate automatic shuttle line, if the network has one */
   drl: { poly: Poly; sun: number; dis: number; name: string; at: string } | null;
+  /** Sha Tin Racecourse, drawn beside the loop line */
+  racecourse?: { c: Pt; ang: number; rx: number; ry: number };
   ch: Record<string, number>;
   yardTracks: Pt[][];
   yardOutline: Pt[];

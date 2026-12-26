@@ -72,13 +72,38 @@ As in reality, the Lantau Link (Tsing Ma Bridge, Ma Wan viaduct, Kap Shui Mun Br
 
 Sunny Bay is built as in reality: Tung Chung Line trains call at platform loops while the Airport Express runs through on the two centre tracks and can overtake there.
 
+## East Rail Line
+
+The level sheet has a second line: the East Rail Line from Admiralty to Lo Wu, with the Lok Ma Chau spur.
+It has eight levels and two specials (the 2019 Hung Hom derailment and the 2022 opening day of the
+cross-harbour section).
+
+- One fleet, two northern ends: blue trains run to Lo Wu, violet ones to Lok Ma Chau. Passengers at the shared
+  stations board whichever comes. Drag a running train onto the other border station to change where it goes.
+- Sha Tin has four platform tracks: a train arriving while another stands in the usual platform takes the other one.
+- Mong Kok East and Tai Po Market have a middle platform track: drag a train there to turn it short, and a spare
+  train can stand by in it.
+- Sha Tin Racecourse sits on a loop that bypasses Fo Tan. It only opens on race-day levels; tap the levers north of
+  Sha Tin and south of University to route each train via Fo Tan or via the Racecourse.
+- Ho Tung Lau depot lies between the main line and the loop.
+- Each train has a first class car, shown with a gold band.
+
+The map is schematic: between Sha Tin and University the stations are drawn further apart than they are so the
+depot and the loop fit at the game's exaggerated track spacing, and the phone view is tilted about 17° so the
+whole line fills a tall screen. Train capacity (about 2,750) is derived from the published design capacity of
+82,500 passengers an hour each way at about a train every two minutes; station demand is tuned for play rather
+than taken from ridership figures.
+
 ## Layout of the code
 
 ```
 src/game/mapdata.ts   coastlines, relief, city lights, airport (lon/lat → km)
-src/game/network.ts   track graph: lanes, crossovers, termini, depot, signals
+src/game/mapdata-eal.ts  the same for the East Rail Line map
+src/game/netkit.ts    toolkit for laying track: lanes, crossovers, termini, sidings, signals
+src/game/network.ts   Airport Express + Tung Chung Line track graph; registry of networks
+src/game/network-eal.ts  East Rail Line track graph
 src/game/sim.ts       trains, ATP + interlocking, passengers, incidents, commands
-src/game/levels.ts    the 10 levels and 3 specials
+src/game/levels.ts    the levels and specials of both lines
 src/game/render.ts    canvas renderer (cached night map + live layer)
 src/game/game.ts      camera, pointer input, frame loop
 src/game/audio.ts     procedural Web Audio effects
