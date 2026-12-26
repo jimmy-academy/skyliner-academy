@@ -7,7 +7,7 @@ import { bot } from './bot';
 
 const only = process.argv[2];
 const useBot = process.argv[3] !== 'idle';
-console.log('edges', NET.edges.length, 'nodes', NET.nodes.length, 'cJ-s', (NET.ch.cJ - NET.ch.s).toFixed(2), 'len', NET.M.len.toFixed(1), NET.B.len.toFixed(1));
+console.log('edges', NET.edges.length, 'nodes', NET.nodes.length);
 for (const lv of LEVELS) {
   if (only && only !== 'all' && lv.id !== only) continue;
   for (const mode of useBot ? ['idle', 'bot'] : ['idle']) {

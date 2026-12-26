@@ -3,9 +3,10 @@
 // the camera moves; everything live is drawn on top each frame.
 
 import { NET, Edge, U, Line } from './network';
-import { LANDS, HILLS, GRIDS, RUNWAYS, TERMINALS, AREA_LABELS, ROAD_BRIDGES, ll } from './mapdata';
+import { RUNWAYS, TERMINALS, ROAD_BRIDGES, TCL_MAP, MapDef, ll } from './mapdata';
+import { EAL_MAP, RACECOURSE } from './mapdata-eal';
 import { Pt, clamp } from './geom';
-import { Sim, Train, Zone, PLAT_CAP, PAX, DRL_CAP, platCap, Trav, DepotTrain } from './sim';
+import { Sim, Train, Zone, PAX, DRL_CAP, platCap, Trav, DepotTrain } from './sim';
 
 export interface Cam {
   cx: number;
@@ -48,6 +49,38 @@ const COL = {
   ok: '#3DF29A',
 };
 const RGB: Record<string, string> = { A: '0,180,192', T: '255,153,51', S: '234,242,255', D: '120,142,176', X: '176,196,226' };
+
+/** Train and marker shades of one line. */
+interface LinePal {
+  col: string; lite: string; glow: string; body: string; bright: string; cross: string;
+  pale: number[]; crossPale: number[]; paleHex: string; chip: string; chipInk: string;
+}
+const PALS: Record<string, Record<Line, LinePal>> = {
+  tcl: {
+    A: {
+      col: '#00B4C0', lite: '#7ff1f7', glow: '0,200,214', body: '#0a9aa6', bright: '#12b6c2', cross: '#00d9e6',
+      pale: [213, 251, 255], crossPale: [150, 240, 246], paleHex: '#d5fbff', chip: '#0aa3ae', chipInk: 'rgba(214,252,255,0.8)',
+    },
+    T: {
+      col: '#FF9933', lite: '#ffcb8a', glow: '255,160,60', body: '#ee8620', bright: '#ff9a36', cross: '#ffa23e',
+      pale: [255, 240, 216], crossPale: [255, 214, 160], paleHex: '#fff0d8', chip: '#f08a24', chipInk: 'rgba(255,238,210,0.8)',
+    },
+  },
+  eal: {
+    // Lok Ma Chau services
+    A: {
+      col: '#9B8CFF', lite: '#cfc6ff', glow: '165,150,255', body: '#7d6ee6', bright: '#a295ff', cross: '#b9aeff',
+      pale: [238, 234, 255], crossPale: [205, 196, 255], paleHex: '#eeeaff', chip: '#8172e8', chipInk: 'rgba(238,234,255,0.85)',
+    },
+    // Lo Wu services, in East Rail Line blue
+    T: {
+      col: '#53B7E8', lite: '#a8dcf7', glow: '96,190,240', body: '#3c9fd6', bright: '#5cbdf0', cross: '#7fd0ff',
+      pale: [224, 243, 255], crossPale: [170, 220, 250], paleHex: '#e0f3ff', chip: '#3f9fd4', chipInk: 'rgba(226,244,255,0.85)',
+    },
+  },
+};
+let LP: Record<Line, LinePal> = PALS.tcl;
+let MAP: MapDef = TCL_MAP;
 
 /** Everything that differs between the night map and the daytime map. */
 interface Theme {
@@ -162,7 +195,35 @@ const DAY_ZONE: Record<string, string> = {
   '#a9c4ff': '#35508f', '#9fe8ff': '#0b6fa8', '#d7c8ff': '#5b3fb0',
 };
 
-const LAND_ALL: Pt[][] = [...LANDS.map((l) => l.pts), NET.yardOutline];
+let LAND_ALL: Pt[][] = [...MAP.lands.map((l) => l.pts), NET.yardOutline];
+
+/** Point the map, the line colours and both themes at the network now in play. */
+function applyNet() {
+  MAP = NET.id === 'eal' ? EAL_MAP : TCL_MAP;
+  LP = PALS[NET.id];
+  LAND_ALL = [...MAP.lands.map((l) => l.pts), ...(NET.yardOutline.length ? [NET.yardOutline] : [])];
+  const info = NET.info;
+  COL.A = LP.A.col;
+  COL.T = LP.T.col;
+  COL.Alite = LP.A.lite;
+  COL.Tlite = LP.T.lite;
+  RGB.A = info.line.A.night.rail;
+  RGB.T = info.line.T.night.rail;
+  RGB.S = info.shared.night;
+  NIGHT.toneA = info.line.A.night.tone;
+  NIGHT.toneT = info.line.T.night.tone;
+  NIGHT.ringA = info.line.A.night.ring;
+  NIGHT.ringT = info.line.T.night.ring;
+  DAY.rail.A = info.line.A.day.rail;
+  DAY.rail.T = info.line.T.day.rail;
+  DAY.rail.S = info.shared.day;
+  DAY.toneA = info.line.A.day.tone;
+  DAY.toneT = info.line.T.day.tone;
+  DAY.ringA = info.line.A.day.ring;
+  DAY.ringT = info.line.T.day.ring;
+  DAY_ZONE[LP.A.lite] = info.line.A.day.tone;
+  DAY_ZONE[LP.T.lite] = info.line.T.day.tone;
+}
 
 function trace(ctx: CanvasRenderingContext2D, pts: Pt[], close = false) {
   ctx.moveTo(pts[0].x, pts[0].y);
@@ -264,6 +325,14 @@ export class Renderer {
     this.baseCam = null;
   }
 
+  /** Call after switching network: new map, new line colours. */
+  setNet() {
+    applyNet();
+    this.glow.A = glowSprite(LP.A.glow);
+    this.glow.T = glowSprite(LP.T.glow);
+    this.baseCam = null;
+  }
+
   w2s(x: number, y: number): Pt {
     const c = this.cam;
     const dx = x - c.cx;
@@ -307,10 +376,7 @@ export class Renderer {
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, W, H);
     };
-    pool(114.165, 22.294, 9, TH.pools[0]);
-    pool(114.075, 22.345, 8, TH.pools[1]);
-    pool(113.955, 22.318, 9, TH.pools[2]);
-    pool(114.02, 22.3, 12, TH.pools[3]);
+    MAP.pools.forEach(([lon, lat, r], i) => pool(lon, lat, r, TH.pools[i % TH.pools.length]));
 
     this.world(ctx, cam, W, H, k);
     ctx.lineJoin = 'round';
@@ -349,7 +415,7 @@ export class Renderer {
 
     // topographic contours
     ctx.lineWidth = Math.max(px, 0.012);
-    for (const h of HILLS) {
+    for (const h of MAP.hills) {
       for (let r = 1; r <= h.rings; r++) {
         const rad = h.r * Math.pow(r / h.rings, 0.85);
         ctx.beginPath();
@@ -371,7 +437,7 @@ export class Renderer {
     }
 
     // city light grids
-    for (const g of GRIDS) {
+    for (const g of MAP.grids) {
       ctx.save();
       ctx.translate(g.c.x, g.c.y);
       ctx.rotate(g.ang);
@@ -414,16 +480,30 @@ export class Renderer {
     }
     ctx.restore();
 
-    this.drawAirport(ctx, px);
+    // rivers and channels
+    for (const rv of MAP.rivers) {
+      ctx.beginPath();
+      trace(ctx, rv.pts);
+      ctx.lineWidth = rv.w + 0.1;
+      ctx.strokeStyle = TH.coast;
+      ctx.globalAlpha = 0.35;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = rv.w;
+      ctx.strokeStyle = TH.bg;
+      ctx.stroke();
+    }
+    if (NET.id === 'tcl') this.drawAirport(ctx, px);
+    else this.drawRacecourse(ctx, px);
     this.drawDepot(ctx, px);
-    this.drawBridges(ctx, px);
+    if (NET.id === 'tcl') this.drawBridges(ctx, px);
     this.drawRails(ctx, cam);
 
     // ---- area labels (upright)
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    for (const a of AREA_LABELS) {
+    for (const a of MAP.labels) {
       const p = toS(a.p);
       const fs = clamp(a.size * (0.8 + cam.z / 110), a.size * 0.9, a.size * 2.2);
       ctx.font = `500 ${fs}px ${FONT}`;
@@ -439,7 +519,7 @@ export class Renderer {
   }
 
   private drawAirport(ctx: CanvasRenderingContext2D, px: number) {
-    const air = LANDS.find((l) => l.id === 'airport')!.pts;
+    const air = MAP.lands.find((l) => l.id === 'airport')!.pts;
     ctx.save();
     ctx.beginPath();
     trace(ctx, air, true);
@@ -537,6 +617,38 @@ export class Renderer {
     }
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+  }
+
+  /** Sha Tin Racecourse: the turf and all-weather ovals beside the loop line. */
+  private drawRacecourse(ctx: CanvasRenderingContext2D, px: number) {
+    const R = RACECOURSE;
+    ctx.save();
+    ctx.translate(R.c.x, R.c.y);
+    ctx.rotate(R.ang);
+    const oval = (rx: number, ry: number) => {
+      ctx.beginPath();
+      const r = Math.min(rx, ry);
+      ctx.moveTo(-rx + r, -ry);
+      ctx.lineTo(rx - r, -ry);
+      ctx.arc(rx - r, 0, r, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(-rx + r, ry);
+      ctx.arc(-rx + r, 0, r, Math.PI / 2, (3 * Math.PI) / 2);
+      ctx.closePath();
+    };
+    oval(R.rx, R.ry);
+    ctx.fillStyle = TH.day ? 'rgba(120,176,110,0.5)' : 'rgba(60,150,110,0.16)';
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.6 * px, 0.03);
+    ctx.strokeStyle = TH.day ? 'rgba(60,110,70,0.7)' : 'rgba(150,235,190,0.5)';
+    ctx.stroke();
+    oval(R.rx - 0.09, R.ry - 0.09);
+    ctx.lineWidth = Math.max(px, 0.02);
+    ctx.strokeStyle = TH.day ? 'rgba(170,140,90,0.8)' : 'rgba(255,214,150,0.35)';
+    ctx.stroke();
+    oval(R.rx - 0.2, R.ry - 0.2);
+    ctx.fillStyle = TH.land;
+    ctx.fill();
+    ctx.restore();
   }
 
   private drawDepot(ctx: CanvasRenderingContext2D, px: number) {
@@ -695,6 +807,7 @@ export class Renderer {
       ctx.stroke();
     }
     // Disneyland Resort Line
+    if (!NET.drl) return;
     ctx.globalCompositeOperation = TH.blend;
     ctx.beginPath();
     trace(ctx, NET.drl.poly.pts);
@@ -860,7 +973,7 @@ export class Renderer {
     }
 
     // ---- tower beacons
-    {
+    if (NET.id === 'tcl') {
       const blink = Math.sin(t * 2.4) > 0.2 ? 1 : 0.25;
       const c = NET.ch;
       for (const ch of [c.TM1, c.TM2, c.KS1, c.KS2]) {
@@ -879,7 +992,7 @@ export class Renderer {
     }
 
     // ---- typhoon wind streaks over the Lantau Link
-    if (sim.wind) {
+    if (sim.wind && NET.id === 'tcl') {
       const c = NET.ch;
       ctx.lineWidth = 1.3;
       for (let i = 0; i < 46; i++) {
@@ -963,10 +1076,10 @@ export class Renderer {
       ctx.globalAlpha = ready ? 1 : 0.4;
       for (let k = -1; k <= 1; k++) {
         rr(ctx, k * (cl + 0.018 * z) - cl / 2, -cw / 2, cl, cw, cw * 0.32);
-        ctx.fillStyle = d.line === 'A' ? '#0aa3ae' : '#f08a24';
+        ctx.fillStyle = LP[d.line].chip;
         ctx.fill();
         rr(ctx, k * (cl + 0.018 * z) - cl / 2 + cl * 0.14, -cw * 0.2, cl * 0.72, cw * 0.4, cw * 0.2);
-        ctx.fillStyle = d.line === 'A' ? 'rgba(214,252,255,0.8)' : 'rgba(255,238,210,0.8)';
+        ctx.fillStyle = LP[d.line].chipInk;
         ctx.fill();
       }
       ctx.restore();
@@ -1038,7 +1151,7 @@ export class Renderer {
     ctx.lineWidth = 3;
     ctx.strokeStyle = TH.halo;
     // the depot's name, with how many trains are out: each one costs money to run
-    const dlabel = ui.demo ? '小蠔灣車廠' : `小蠔灣車廠 · 綫上 ${sim.running} 列`;
+    const dlabel = ui.demo ? NET.info.depotName : `${NET.info.depotName} · 綫上 ${sim.running} 列`;
     ctx.strokeText(dlabel, lp.x, lp.y);
     ctx.fillStyle = sim.feat.depotLocked ? TH.inkDim : TH.ink;
     ctx.fillText(dlabel, lp.x, lp.y);
@@ -1139,9 +1252,8 @@ export class Renderer {
       const dnx = wx * this.cos - wy * this.sin;
       const dny = wx * this.sin + wy * this.cos;
       let by = y0 + fs + 3;
-      const cap0 = platCap(st, 'A') / PLAT_CAP.A;
       for (const row of rows) {
-        const cap = PLAT_CAP[row.ln] * cap0;
+        const cap = platCap(st, row.ln);
         row.dirs.forEach((d, k) => {
           const n = sim.crowd[st.id][row.ln][d];
           const f = n / cap;
@@ -1218,6 +1330,7 @@ export class Renderer {
     const ctx = this.ctx;
     const z = this.cam.z;
     const L = NET.drl;
+    if (!L) return;
     const D = sim.drl;
     const pw = clamp(z * 0.09, 5.5, 12);
     const fs = clamp(10.5 + z * 0.02, 11, 15);
@@ -1453,15 +1566,15 @@ export class Renderer {
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
 
-    const body = faulty ? (pulse > 0.5 ? '#d8303f' : '#c98a16') : out ? '#4a5a72' : tr.empty ? '#cfdcee' : isA ? '#0a9aa6' : '#ee8620';
+    const body = faulty ? (pulse > 0.5 ? '#d8303f' : '#c98a16') : out ? '#4a5a72' : tr.empty ? '#cfdcee' : LP[tr.line].body;
     const cross = tr.serve !== tr.line; // working the other line in an emergency: its colour shows on the roof
-    const lite = faulty ? '#ffe9c2' : out ? '#93a3ba' : cross ? (tr.serve === 'A' ? '#00d9e6' : '#ffa23e')
-      : tr.empty ? (isA ? '#12b6c2' : '#ff9a36') : isA ? '#d5fbff' : '#fff0d8';
+    const lite = faulty ? '#ffe9c2' : out ? '#93a3ba' : cross ? LP[tr.serve].cross
+      : tr.empty ? LP[tr.line].bright : LP[tr.line].paleHex;
     const fill = tr.empty || cross ? 1 : 0.28 + 0.72 * clamp(tr.load / tr.cap, 0, 1);
     const inService = !faulty && !out && !tr.empty;
     const ratio = clamp(tr.load / tr.cap, 0, 1);
     const mix = (a: number[], b: number[], k: number) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k)).join(',')})`;
-    const pale = cross ? (tr.serve === 'A' ? [150, 240, 246] : [255, 214, 160]) : isA ? [213, 251, 255] : [255, 240, 216];
+    const pale = cross ? LP[tr.serve].crossPale : LP[tr.line].pale;
     const loadCol = ratio < 0.5 ? mix(pale, [255, 214, 64], ratio / 0.5) : mix([255, 214, 64], [255, 62, 80], (ratio - 0.5) / 0.5);
     for (let k = tr.cars.length - 1; k >= 0; k--) {
       const car = tr.cars[k];

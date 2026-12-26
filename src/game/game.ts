@@ -33,7 +33,23 @@ const DEMO: LevelDef = {
 export class Game {
   r: Renderer;
   sim: Sim;
-  net = NET;
+  /** the network in play (for scripted checks) */
+  get net() {
+    return NET;
+  }
+  private netId = 'tcl';
+
+  /** After a level starts: if it is on another network, switch map and colours. */
+  private syncNet() {
+    if (NET.id === this.netId) return;
+    this.netId = NET.id;
+    this.r.setNet();
+    this.r.cam.rot = this.rotFor();
+  }
+
+  private rotFor(): number {
+    return window.innerHeight >= window.innerWidth ? NET.info.rot.portrait : NET.info.rot.landscape;
+  }
   demo = true;
   speed = 1;
   paused = false;
@@ -86,6 +102,7 @@ export class Game {
 
   startLevel(level: LevelDef) {
     this.sim = new Sim(level);
+    this.syncNet();
     this.demo = false;
     this.ui.demo = false;
     this.ui.drag = null;
@@ -98,6 +115,7 @@ export class Game {
 
   startDemo() {
     this.sim = new Sim(DEMO);
+    this.syncNet();
     this.demo = true;
     this.ui.demo = true;
     this.ui.drag = null;
@@ -157,7 +175,7 @@ export class Game {
     const W = window.innerWidth;
     const H = window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    const rot = H >= W ? Math.PI / 2 : 0;
+    const rot = this.rotFor();
     const turned = rot !== this.r.cam.rot;
     this.readInsets();
     this.r.resize(W, H, dpr);
@@ -172,7 +190,7 @@ export class Game {
 
   private fitCam(): Cam {
     const { W, H } = this.r;
-    const rot = H >= W ? Math.PI / 2 : 0;
+    const rot = this.rotFor();
     const cs = Math.cos(rot);
     const sn = Math.sin(rot);
     let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
@@ -192,7 +210,7 @@ export class Game {
     add(NET.chip.A.x, NET.chip.A.y);
     add(NET.chip.T.x, NET.chip.T.y);
     add(NET.depotLabel.x, NET.depotLabel.y);
-    add(-24.3, -2.9); // keep the airport terminal and runways in the frame
+    if (NET.id === 'tcl') add(-24.3, -2.9); // keep the airport terminal and runways in the frame
     const pt = this.pad.t + 72;
     const pb = this.pad.b + 26;
     const pl = this.pad.l + 22;

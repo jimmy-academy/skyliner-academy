@@ -8,116 +8,12 @@
 // Lanes are lateral offsets from a centre-line. "DN" = away from Hong Kong
 // (increasing chainage), "UP" = towards Hong Kong. Trains run on the left.
 
-import { Pt, Poly, spline, bezier } from './geom';
+import { Pt, Poly, spline } from './geom';
 import { ll } from './mapdata';
 
-export const U = 0.085; // half the spacing between adjacent tracks (km)
-export const PL = 0.31; // half platform length
-export const TRAIN_LEN = 0.5;
-
-export type Line = 'A' | 'T';
-export type Kind = 'A' | 'T' | 'S' | 'D' | 'X';
-
-export interface Node {
-  id: number;
-  x: number;
-  y: number;
-  edges: Edge[];
-  junction: boolean;
-  token: unknown;
-}
-
-export interface Signal {
-  id: string;
-  edge: Edge;
-  x: number;
-  y: number;
-  tx: number;
-  ty: number;
-  red: boolean;
-  label: string;
-}
-
-export interface Points {
-  id: string;
-  node: Node;
-  x: number;
-  y: number;
-  /** [route to airport (AEL), route to Tung Chung (TCL)] */
-  opts: [Edge, Edge];
-  set: 0 | 1;
-}
-
-export interface Occ {
-  train: unknown;
-  lo: number;
-  hi: number;
-}
-
-export interface Edge {
-  id: number;
-  name: string;
-  from: Node;
-  to: Node;
-  poly: Poly;
-  len: number;
-  kind: Kind;
-  sense: 1 | -1;
-  bidir: boolean;
-  blocks: string[];
-  baseBlocks: string[];
-  station: Station | null;
-  term: boolean;
-  siding: boolean;
-  depot: 'E' | 'W' | null;
-  closed: boolean;
-  flyover: boolean;
-  off: number;
-  signal: Signal | null;
-  /** platform only: the crossover a train takes after reversing here */
-  turn: Edge | null;
-  occ: Occ[];
-  t0: Pt;
-  t1: Pt;
-  slow: number;
-  /** lane pieces only: centre-line and chainage of the from / to ends */
-  cl?: 'M' | 'B';
-  ca?: number;
-  cb?: number;
-}
-
-export interface Station {
-  id: string;
-  name: string;
-  cl: 'M' | 'B';
-  c: number;
-  x: number;
-  y: number;
-  nx: number;
-  ny: number;
-  side: 1 | -1;
-  offMin: number;
-  offMax: number;
-  /** lateral extents of the platform markers (one bar per group of adjacent platform tracks) */
-  bars: [number, number][];
-  platforms: Edge[];
-  rate: { A: number; T: number };
-  /** share of this station's passengers heading towards Hong Kong (the rest head away) */
-  up: { A: number; T: number };
-  stop: { A: boolean; T: boolean };
-  term: boolean;
-}
-
-interface EdgeOpts {
-  kind?: Kind;
-  bidir?: boolean;
-  blocks?: string[];
-  station?: string;
-  term?: boolean;
-  siding?: boolean;
-  depot?: 'E' | 'W';
-  flyover?: boolean;
-}
+export * from './netkit';
+import { U, PL, kit, Line, Edge, Station, Node, Signal, Points, Sets } from './netkit';
+import { buildEAL } from './network-eal';
 
 // ------------------------------------------------------------ centre-lines
 
@@ -185,7 +81,7 @@ function buildCL(wp: [number, number, string?][], pre?: Pt) {
   return { poly, marks };
 }
 
-function build() {
+function build(): Net {
   const mcl = buildCL(M_WP);
   const M = mcl.poly;
   const cm = mcl.marks;
@@ -193,97 +89,8 @@ function build() {
   const bcl = buildCL(B_WP, M.at(cJ - 0.9));
   const B = bcl.poly;
   const cb = bcl.marks;
-  const CL = { M, B };
-
-  const nodes: Node[] = [];
-  const edges: Edge[] = [];
-  const byName = new Map<string, Edge>();
-  const nodeMap = new Map<string, Node>();
-  const stations: Station[] = [];
-  const stMap = new Map<string, Station>();
-
-  const key = (cl: 'M' | 'B', off: number, c: number) => {
-    if (cl === 'B' && Math.abs(c) < 1e-6) return key('M', off, cJ);
-    return `${cl}|${off.toFixed(3)}|${c.toFixed(3)}`;
-  };
-  const node = (cl: 'M' | 'B', off: number, c: number): Node => {
-    const k = key(cl, off, c);
-    let n = nodeMap.get(k);
-    if (!n) {
-      const p = cl === 'B' && Math.abs(c) < 1e-6 ? M.off(cJ, off) : CL[cl].off(c, off);
-      n = { id: nodes.length, x: p.x, y: p.y, edges: [], junction: false, token: null };
-      nodes.push(n);
-      nodeMap.set(k, n);
-    }
-    return n;
-  };
-
-  const mkEdge = (name: string, from: Node, to: Node, pts: Pt[], sense: 1 | -1, off: number, o: EdgeOpts): Edge => {
-    pts[0] = { x: from.x, y: from.y };
-    pts[pts.length - 1] = { x: to.x, y: to.y };
-    const poly = new Poly(pts);
-    const e: Edge = {
-      id: edges.length, name, from, to, poly, len: poly.len,
-      kind: o.kind || 'S', sense, bidir: !!o.bidir,
-      blocks: (o.blocks || []).slice(), baseBlocks: (o.blocks || []).slice(),
-      station: null, term: !!o.term, siding: !!o.siding, depot: o.depot || null,
-      closed: false, flyover: !!o.flyover, off, signal: null, turn: null, occ: [],
-      t0: poly.tan(0), t1: poly.tan(poly.len), slow: 1,
-    };
-    if (o.station) e.station = stMap.get(o.station)!;
-    edges.push(e);
-    byName.set(name, e);
-    from.edges.push(e);
-    to.edges.push(e);
-    return e;
-  };
-
-  const seg = (name: string, cl: 'M' | 'B', off: number, c0: number, c1: number, o: EdgeOpts = {}): Edge => {
-    const n = Math.max(2, Math.ceil(Math.abs(c1 - c0) / 0.03));
-    const pts: Pt[] = [];
-    for (let i = 0; i <= n; i++) pts.push(CL[cl].off(c0 + ((c1 - c0) * i) / n, off));
-    const e = mkEdge(name, node(cl, off, c0), node(cl, off, c1), pts, c1 > c0 ? 1 : -1, off, o);
-    e.cl = cl;
-    e.ca = c0;
-    e.cb = c1;
-    return e;
-  };
-
-  const curve = (cl: 'M' | 'B', o0: number, c0: number, o1: number, c1: number): Pt[] => {
-    const s = c1 > c0 ? 1 : -1;
-    const p0 = CL[cl].off(c0, o0);
-    const p3 = CL[cl].off(c1, o1);
-    const t0 = CL[cl].tan(c0);
-    const t3 = CL[cl].tan(c1);
-    const h = Math.hypot(p3.x - p0.x, p3.y - p0.y) * 0.4;
-    return bezier(
-      p0,
-      { x: p0.x + t0.x * h * s, y: p0.y + t0.y * h * s },
-      { x: p3.x - t3.x * h * s, y: p3.y - t3.y * h * s },
-      p3,
-      Math.max(8, Math.ceil(Math.abs(c1 - c0) / 0.025)),
-    );
-  };
-  const conn = (name: string, cl: 'M' | 'B', o0: number, c0: number, o1: number, c1: number, o: EdgeOpts = {}): Edge =>
-    mkEdge(name, node(cl, o0, c0), node(cl, o1, c1), curve(cl, o0, c0, o1, c1), c1 > c0 ? 1 : -1, (o0 + o1) / 2, {
-      kind: 'X', ...o,
-    });
-
-  // ---------------------------------------------------------- stations
-  const addSt = (
-    id: string, name: string, cl: 'M' | 'B', c: number, side: 1 | -1, offMax: number,
-    rA: number, rT: number, term = false,
-  ) => {
-    const p = CL[cl].at(c);
-    const t = CL[cl].tan(c);
-    const s: Station = {
-      id, name, cl, c, x: p.x, y: p.y, nx: t.y, ny: -t.x, side, offMin: -offMax, offMax, bars: [],
-      platforms: [], rate: { A: rA, T: rT }, up: { A: 0.5, T: 0.5 }, stop: { A: rA > 0, T: rT > 0 }, term,
-    };
-    stations.push(s);
-    stMap.set(id, s);
-    return s;
-  };
+  const K = kit({ M, B }, (cl, c) => (cl === 'B' && Math.abs(c) < 1e-6 ? ['M', cJ] : null));
+  const { nodes, edges, byName, stations, stMap, sets, node, curve, seg, conn, addSt, run, terminus, E, setBlock, signals, sig, pts, points, splitHead, laneAt } = K;
 
   const h = cm.HOK, k = cm.KOW, o = cm.OLY, n = cm.NAC, l = cm.LAK, t = cm.TSY, s = cm.SUN, z = cm.TUC;
   const bA = cb.AIR, bW = cb.AWE;
@@ -310,40 +117,6 @@ function build() {
   stMap.get('AIR')!.stop.T = true;
   stMap.get('AWE')!.stop.T = true;
   stMap.get('SUN')!.stop.A = false;
-
-  /** Run of lane pieces; pieces spanning exactly a platform become station edges. */
-  const run = (prefix: string, cl: 'M' | 'B', off: number, cs: number[], kind: Kind, first = 0) => {
-    const out: Edge[] = [];
-    for (let i = 0; i < cs.length - 1; i++) {
-      const mid = (cs[i] + cs[i + 1]) / 2;
-      const st = stations.find(
-        (q) => q.cl === cl && Math.abs(q.c - mid) < 1e-3 && Math.abs(Math.abs(cs[i + 1] - cs[i]) - 2 * PL) < 1e-3,
-      );
-      out.push(seg(st ? `${prefix}_${st.id}` : `${prefix}${i + first}`, cl, off, cs[i], cs[i + 1], { kind, station: st?.id }));
-    }
-    return out;
-  };
-
-  /** Two-platform terminus with a scissors crossover in the throat. */
-  const terminus = (st: string, cl: 'M' | 'B', c: number, sign: 1 | -1, arrOff: number, depOff: number, kind: Kind, extraOff?: number) => {
-    const co = c - sign * 0.85;
-    const ci = c - sign * PL;
-    const cbuf = c + sign * (PL + 0.02);
-    const Bu = `${st}_u`, Bd = `${st}_d`, Bt = `${st}_t`;
-    seg(`${st}_at`, cl, arrOff, co, ci, { kind, blocks: [Bu] });
-    seg(`${st}_ap`, cl, arrOff, ci, cbuf, { kind, blocks: [Bu], station: st, term: true, bidir: true });
-    seg(`${st}_dp`, cl, depOff, cbuf, ci, { kind, blocks: [Bd], station: st, term: true, bidir: true });
-    seg(`${st}_dt`, cl, depOff, ci, co, { kind, blocks: [Bt] });
-    conn(`${st}_x1`, cl, arrOff, co, depOff, ci, { blocks: [Bt, Bd] });
-    conn(`${st}_x2`, cl, arrOff, ci, depOff, co, { blocks: [Bt] });
-    if (extraOff !== undefined) {
-      // a third platform track outside the departure side, reached across the throat
-      const Be = `${st}_e`;
-      seg(`${st}_ep`, cl, extraOff, cbuf, ci, { kind, blocks: [Be], station: st, term: true, bidir: true });
-      conn(`${st}_x3`, cl, arrOff, co, extraOff, ci, { blocks: [Bt, Be] });
-      conn(`${st}_x4`, cl, extraOff, ci, depOff, co, { blocks: [Bt] });
-    }
-  };
 
   // ---------------------------------------------------------- key chainages
   const kf = k - 0.8; // Kowloon fan-out (2 → 4 tracks)
@@ -386,11 +159,7 @@ function build() {
   // ---------------------------------------------------------- Lantau Link
   run('DN', 'M', U, [tm, a1, a2, c1, c1b, c2, c2b, s - PL, s + PL, eA, wA, cJ], 'S');
   run('UP', 'M', -U, [cJ, wA, eA, s + PL, s - PL, c2b, c2, c1b, c1, a2, a1, tm], 'S');
-  conn('sE_in', 'M', U, a1, 0, sd0, { blocks: ['SIDB'] });
-  conn('sE_out', 'M', 0, sd0, -U, a1);
-  seg('SID', 'M', 0, sd0, sd1, { kind: 'X', bidir: true, siding: true, blocks: ['SIDB'] });
-  conn('sW_out', 'M', 0, sd1, U, a2);
-  conn('sW_in', 'M', -U, a2, 0, sd1, { blocks: ['SIDB'] });
+  K.centreSiding('SID', 'M', a1, sd0, sd1, a2);
   conn('xT_a', 'M', U, c1, -U, c1b, { blocks: ['SL_BR'] });
   conn('xT_b', 'M', -U, c1, U, c1b);
   conn('xS_a', 'M', U, c2, -U, c2b);
@@ -416,16 +185,6 @@ function build() {
   terminus('AWE', 'B', bW, 1, U, -U, 'A');
 
   // ---------------------------------------------------------- finishing
-  const E = (name: string): Edge => {
-    const e = byName.get(name);
-    if (!e) throw new Error('edge ' + name);
-    return e;
-  };
-  const setBlock = (b: string, names: string[]) => names.forEach((nm) => {
-    const e = E(nm);
-    e.blocks.push(b);
-    e.baseBlocks.push(b);
-  });
   // Single-line working sections (direction-exclusive).
   setBlock('SL_BR', ['UP6']); // UP track over the bridges, c2 → c1b
 
@@ -436,17 +195,6 @@ function build() {
   for (const nd of nodes) nd.junction = nd.edges.length >= 3;
   for (const e of edges) if (e.station) e.station.platforms.push(e);
 
-  // Signals stand at the exit end of an edge (normal direction).
-  const signals: Signal[] = [];
-  const sig = (id: string, edge: string, label: string) => {
-    const e = E(edge);
-    const p = e.poly.at(e.len);
-    const tn = e.t1;
-    const out = (e.off >= 0 ? 1 : -1) * 0.13;
-    const sg: Signal = { id, edge: e, x: p.x + tn.y * out, y: p.y - tn.x * out, tx: p.x, ty: p.y, red: false, label };
-    e.signal = sg;
-    signals.push(sg);
-  };
   sig('TSY_T', 'TD_TSY', '青衣 東涌綫');
   sig('TSY_A', 'AD_TSY', '青衣 機場快綫');
   sig('J_T', 'TUw0', '大蠔 東涌綫');
@@ -456,12 +204,8 @@ function build() {
   sig('LAK_T', 'TD_LAK', '荔景 下行');
   sig('TSYW_UP', 'UP6', '青衣西 上行');
 
-  // the lever knob stands beside the track so it stays visible and tappable
-  const pts = (id: string, nd: Node, a: string, b: string): Points => {
-    const tn = E(b).t0;
-    return { id, node: nd, x: nd.x + tn.y * 0.46 - tn.x * 0.2, y: nd.y - tn.x * 0.46 - tn.y * 0.2, opts: [E(a), E(b)], set: 0 };
-  };
-  const points: Points[] = [pts('P_KOW', node('M', U, kf), 'kowDivA', 'TD0'), pts('P_J', node('M', U, cJ), 'BD0', 'TDw')];
+  points.push(pts('P_KOW', node('M', U, kf), 'kowDivA', 'TD0'), pts('P_J', node('M', U, cJ), 'BD0', 'TDw'));
+  for (const p of points) p.names = ['機場快綫', '東涌綫'];
 
   // Decorative stabling tracks + parking slots.
   const yardTracks: Pt[][] = [];
@@ -487,7 +231,7 @@ function build() {
   const shed: Pt[] = [...lanePts(YO - 1.45 * U * 0.4, D0 + 1.25, D1 - 1.25), ...lanePts(YO - 1.45 * U * 5.6, D1 - 1.25, D0 + 1.25)];
 
   const names = (a: string[]) => a.map(E);
-  const sets: Record<'bridgeDN' | 'bridgeUP' | 'windDN' | 'windUP' | 'wrongBridge' | 'lakDN' | 'wrongLak', Edge[]> = {
+  Object.assign(sets, {
       bridgeDN: names(['DN4']),
       bridgeUP: names(['UP6']),
       windDN: names(['TD12', 'tsyMrgA', 'DN0', 'DN1', 'DN2', 'DN3', 'DN4', 'DN5']),
@@ -495,40 +239,11 @@ function build() {
       wrongBridge: names(['UP6']),
       lakDN: names(['TD10']),
       wrongLak: names(['TU2', 'TU_TSY']),
-  };
+  });
 
   // ---------------------------------------------------------- reversing crossovers
   // Behind every through station a trailing crossover lets a train that has
   // reversed in the platform regain the correct track for the way back.
-  /** Split the first part off a lane piece so a junction can sit at chainage c. */
-  const splitCount = new Map<string, number>();
-  const splitHead = (e: Edge, cl: 'M' | 'B', off: number, c: number) => {
-    const nd = node(cl, off, c);
-    const s0 = e.poly.nearest(nd);
-    const cum = e.poly.cum;
-    const headPts = [...e.poly.pts.filter((_, q) => cum[q] < s0 - 1e-4), { x: nd.x, y: nd.y }];
-    const tailPts = [{ x: nd.x, y: nd.y }, ...e.poly.pts.filter((_, q) => cum[q] > s0 + 1e-4)];
-    const nth = splitCount.get(e.name) || 0;
-    splitCount.set(e.name, nth + 1);
-    const head = mkEdge(e.name + String.fromCharCode(97 + nth), e.from, nd, headPts, e.sense, e.off, { kind: e.kind, bidir: e.bidir, blocks: e.baseBlocks });
-    head.cl = cl;
-    head.ca = e.ca;
-    head.cb = c;
-    e.ca = c;
-    e.from.edges.splice(e.from.edges.indexOf(e), 1);
-    e.from = nd;
-    nd.edges.push(e);
-    e.poly = new Poly(tailPts);
-    e.len = e.poly.len;
-    e.t0 = e.poly.tan(0);
-    e.t1 = e.poly.tan(e.len);
-    for (const list of Object.values(sets)) if (list.includes(e)) list.push(head);
-    return head;
-  };
-  /** The lane piece of the main line at a lateral offset that contains chainage c. */
-  const laneAt = (off: number, c: number): Edge | undefined =>
-    edges.find((e) => e.cl === 'M' && e.ca !== undefined && Math.abs(e.off - off) < 1e-6 &&
-      c > Math.min(e.ca, e.cb!) + 1e-6 && c < Math.max(e.ca, e.cb!) - 1e-6);
   /**
    * A Tung Chung Line crossover has to cut across the Airport Express tracks in the middle.
    * Each crossing is locked like a flat junction: the crossover and a short piece of the
@@ -637,18 +352,7 @@ function build() {
     sig('SUN_UP', 'LU_SUN', '欣澳 東涌綫');
     sig('SUN_A', 'UP4', '欣澳 機場快綫');
   }
-  for (const st of stations) st.platforms = [];
-  for (const e of edges) if (e.station) e.station.platforms.push(e);
-  for (const st of stations) {
-    const offs = [...new Set(st.platforms.map((e) => Math.round(e.off * 1000) / 1000))].sort((a, b) => a - b);
-    st.bars = [];
-    for (const o of offs) {
-      const last = st.bars[st.bars.length - 1];
-      if (last && o - (last[1] - 0.055) <= 2 * U + 0.005) last[1] = o + 0.055;
-      else st.bars.push([o - 0.055, o + 0.055]);
-    }
-  }
-  for (const nd of nodes) nd.junction = nd.edges.length >= 3;
+  K.finish();
 
   // ---------------------------------------------------------- Disneyland Resort Line
   // A separate automatic shuttle: platform 3 at Sunny Bay faces the Tung Chung-bound
@@ -659,10 +363,47 @@ function build() {
     0.03,
   );
   const drlPoly = new Poly(drlPts.pts);
-  const drl = { poly: drlPoly, sun: 0.34, dis: drlPoly.nearest(ll(114.0462, 22.315)), name: '迪士尼' };
+  const drl = { poly: drlPoly, sun: 0.34, dis: drlPoly.nearest(ll(114.0462, 22.315)), name: '迪士尼', at: 'SUN' };
+
+  const zoneSLBridge = M.off((c1b + c2) / 2, -U);
+  const zoneSLLak = M.off((cL2 + t - PL) / 2, -U);
+  const link = new Set<Edge>(edges.filter((e) => /^(DN|UP)(\d+a*|_SUN)$/.test(e.name)));
+  const info: NetInfo = {
+    id: 'tcl', title: '機場快綫＋東涌綫', city: '香港', depotName: '小蠔灣車廠',
+    line: {
+      A: {
+        name: '機場快綫', code: 'A', speed: 0.44, cap: 80, platCap: 55, order: ['HOK', 'KOW', 'TSY', 'AIR', 'AWE'], dn: '機場',
+        pos: ['HOK_ap-', 'AD_KOW', 'AD_TSY', 'BD_AIR', 'AWE_ap-', 'BU_AIR', 'AU_TSY', 'AU_KOW'],
+        night: { rail: '0,180,192', tone: '#7ff1f7', ring: '127,241,247', fx: '#5fe6ee' },
+        day: { rail: '0,146,160', tone: '#007d8a', ring: '0,125,138' },
+      },
+      T: {
+        name: '東涌綫', code: 'T', speed: 0.31, cap: 250, platCap: 80, order: ['HOK', 'KOW', 'OLY', 'NAC', 'LAK', 'TSY', 'SUN', 'TUC'], dn: '東涌',
+        pos: ['HOK_dp', 'TD_KOW', 'TD_OLY', 'TD_NAC', 'TD_LAK', 'TD_TSY', 'LD_SUN', 'TUC_ap-', 'LU_SUN', 'TU_TSY', 'TU_LAK', 'TU_NAC', 'TU_OLY', 'TU_KOW'],
+        night: { rail: '255,153,51', tone: '#ffcb8a', ring: '255,203,138', fx: '#ffb866' },
+        day: { rail: '232,118,8', tone: '#bd5e06', ring: '189,94,6' },
+      },
+    },
+    shared: { night: '226,236,250', day: '52,64,86' },
+    spare: 'SID',
+    sidings: { SID: { st: 'TSY', label: '青衣折返' } },
+    shut: ['bridgeDN', 'bridgeUP'],
+    ends: (serve, heading) => (heading > 0 ? (serve === 'A' ? ['AWE', 'TUC'] : ['TUC', 'AWE']) : ['HOK']),
+    exitGoal: (exit, line) => (exit === 'E' ? 'HOK' : line === 'A' ? 'AWE' : 'TUC'),
+    exitFor: (st) => (st.c < D0 && st.cl === 'M' ? 'E' : 'W'),
+    pool: (_st, serve) => serve,
+    zone: (st) => (st === 'HOK' || st === 'KOW' ? 'city' : st === 'AIR' || st === 'AWE' ? 'flat' : 'home'),
+    away: (serve, st) => (serve === 'T' ? '東涌' : st === 'AIR' ? '博覽' : '機場'),
+    termCost: (e, line) => (e.station!.id === 'HOK' && e.name.endsWith('ap') !== (line === 'A') ? 0.5 : 0),
+    slZone: (names) => (names.includes('xL_a') ? zoneSLLak : zoneSLBridge),
+    link,
+    rot: { portrait: Math.PI / 2, landscape: 0 },
+    firstClass: false,
+    wrongMsg: (serve) => (serve === 'T' ? '東涌綫誤入機鐵軌！' : '機場快綫誤入東涌綫軌！'),
+  };
 
   return {
-    M, B, nodes, edges, stations, signals, points, E, drl,
+    id: 'tcl', info, M, nodes, edges, stations, signals, points, E, drl,
     st: (id: string) => stMap.get(id)!,
     ch: { h, k, o, n, l, t, s, z, cJ, bA, bW, tm, a1, a2, c1, c1b, c2, c2b, D0, D1, eA, wA, cL, cL2, TM1: cm.TM1, TM2: cm.TM2, KS1: cm.KS1, KS2: cm.KS2 },
     yardTracks, yardOutline, shed, slots,
@@ -678,11 +419,97 @@ function build() {
     depotLabel: M.off((D0 + D1) / 2, YO - 8.85 * U - 1.3),
     zoneUp: M.off(eA - 0.55, -U),
     zoneDn: M.off(wA + 0.55, U),
-    zoneSLBridge: M.off((c1b + c2) / 2, -U),
-    zoneSLLak: M.off((cL2 + t - PL) / 2, -U),
     sets,
+    stubs: { E: ['shdE', 'shdE_out', 'shdE_in'], W: ['shdW', 'shdW_out', 'shdW_in'] },
   };
 }
 
-export const NET = build();
-export type Net = typeof NET;
+
+export interface LineInfo {
+  name: string;
+  /** letter that starts this line's headcodes */
+  code: string;
+  /** km per second at line speed */
+  speed: number;
+  /** train capacity and comfortable platform load, in units of ten passengers */
+  cap: number;
+  platCap: number;
+  /** stations in order from the city outwards */
+  order: string[];
+  /** platform edges where the opening fleet is placed ("-" suffix: facing the city) */
+  pos: string[];
+  /** name of the outer end, for labels */
+  dn: string;
+  night: { rail: string; tone: string; ring: string; fx: string };
+  day: { rail: string; tone: string; ring: string };
+}
+
+export interface NetInfo {
+  id: 'tcl' | 'eal';
+  title: string;
+  /** name of the city end, for labels */
+  city: string;
+  depotName: string;
+  line: Record<Line, LineInfo>;
+  /** colour of track shared by both lines */
+  shared: { night: string; day: string };
+  /** siding where a spare train stands by */
+  spare: string | null;
+  /** turnback sidings: the station each belongs to and the label of the order */
+  sidings: Record<string, { st: string; label: string }>;
+  /** the pair of closures that cuts the line in two */
+  shut: [string, string] | null;
+  /** terminus a service train makes for, in order of preference */
+  ends: (serve: Line, heading: number) => string[];
+  exitGoal: (exit: 'E' | 'W', line: Line) => string;
+  /** depot exit that leads towards a station */
+  exitFor: (st: Station) => 'E' | 'W';
+  /** which platform crowd a train working a line picks up at a station */
+  pool: (st: string, serve: Line) => Line;
+  zone: (st: string) => 'city' | 'home' | 'flat';
+  away: (serve: Line, st: string) => string;
+  termCost: (e: Edge, line: Line) => number;
+  slZone: (routeNames: string[]) => Pt;
+  /** shared track where line A has priority */
+  link: Set<Edge>;
+  /** map rotation that fits the line to a phone held upright, and on its side */
+  rot: { portrait: number; landscape: number };
+  firstClass: boolean;
+  wrongMsg: (serve: Line) => string;
+}
+
+export interface Net {
+  id: 'tcl' | 'eal';
+  info: NetInfo;
+  M: Poly;
+  nodes: Node[];
+  edges: Edge[];
+  stations: Station[];
+  signals: Signal[];
+  points: Points[];
+  E: (name: string) => Edge;
+  st: (id: string) => Station;
+  /** separate automatic shuttle line, if the network has one */
+  drl: { poly: Poly; sun: number; dis: number; name: string; at: string } | null;
+  ch: Record<string, number>;
+  yardTracks: Pt[][];
+  yardOutline: Pt[];
+  shed: Pt[];
+  slots: Record<Line, { x: number; y: number; a: number }[]>;
+  depotPos: Pt;
+  chip: Record<Line, Pt>;
+  chipAnchor: Record<Line, Pt>;
+  depotLabel: Pt;
+  zoneUp: Pt;
+  zoneDn: Pt;
+  sets: Sets;
+  /** depot stubs at either end: [stub, lead out, lead in] */
+  stubs: Record<'E' | 'W', [string, string, string]>;
+}
+
+export const NETS: Record<'tcl' | 'eal', Net> = { tcl: build(), eal: buildEAL() };
+/** The network in play. Importers see the current one (live binding). */
+export let NET: Net = NETS.tcl;
+export function useNet(id: 'tcl' | 'eal') {
+  NET = NETS[id];
+}

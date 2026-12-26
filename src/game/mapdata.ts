@@ -12,7 +12,7 @@ const KY = 110.9; // km per degree of latitude
 export const ll = (lon: number, lat: number): Pt => ({ x: (lon - LON0) * KX, y: -(lat - LAT0) * KY });
 
 type LL = [number, number];
-const ring = (a: LL[], smooth = 2): Pt[] => chaikin(a.map(([lo, la]) => ll(lo, la)), smooth);
+export const ring = (a: LL[], smooth = 2): Pt[] => chaikin(a.map(([lo, la]) => ll(lo, la)), smooth);
 
 // ---------------------------------------------------------------- coastlines
 
@@ -70,7 +70,7 @@ const AIRPORT: LL[] = [
   [113.948, 22.303],
 ];
 
-const blob = (lon: number, lat: number, rx: number, ry: number, seed: number): Pt[] => {
+export const blob = (lon: number, lat: number, rx: number, ry: number, seed: number): Pt[] => {
   const c = ll(lon, lat);
   const out: Pt[] = [];
   for (let i = 0; i < 14; i++) {
@@ -111,7 +111,7 @@ export interface Hill {
   seed: number;
   ax: number;
 }
-const hill = (lon: number, lat: number, r: number, rings: number, seed: number, ax = 1): Hill => ({
+export const hill = (lon: number, lat: number, r: number, rings: number, seed: number, ax = 1): Hill => ({
   c: ll(lon, lat), r, rings, seed, ax,
 });
 
@@ -145,7 +145,7 @@ export interface Grid {
   lum: number;
   cool?: boolean;
 }
-const grid = (lon: number, lat: number, w: number, h: number, ang: number, sp: number, lum: number, cool = false): Grid => ({
+export const grid = (lon: number, lat: number, w: number, h: number, ang: number, sp: number, lum: number, cool = false): Grid => ({
   c: ll(lon, lat), w, h, ang: (ang * Math.PI) / 180, sp, lum, cool,
 });
 
@@ -216,3 +216,20 @@ export const ROAD_BRIDGES: { a: Pt; b: Pt; towers: number[] }[] = [
   { a: ll(114.0825, 22.3592), b: ll(114.0765, 22.3688), towers: [0.22, 0.5, 0.78] }, // 汀九橋
   { a: ll(114.1262, 22.3268), b: ll(114.1128, 22.3292), towers: [0.18, 0.82] }, // 昂船洲大橋
 ];
+
+/** Everything the base map of one network is drawn from. */
+export interface MapDef {
+  lands: Land[];
+  hills: Hill[];
+  grids: Grid[];
+  labels: AreaLabel[];
+  /** soft lighter patches in the water: lon, lat, radius in km */
+  pools: [number, number, number][];
+  /** rivers and channels drawn across the land */
+  rivers: { pts: Pt[]; w: number }[];
+}
+
+export const TCL_MAP: MapDef = {
+  lands: LANDS, hills: HILLS, grids: GRIDS, labels: AREA_LABELS, rivers: [],
+  pools: [[114.165, 22.294, 9], [114.075, 22.345, 8], [113.955, 22.318, 9], [114.02, 22.3, 12]],
+};
