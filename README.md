@@ -72,6 +72,16 @@ As in reality, the Lantau Link (Tsing Ma Bridge, Ma Wan viaduct, Kap Shui Mun Br
 
 Sunny Bay is built as in reality: Tung Chung Line trains call at platform loops while the Airport Express runs through on the two centre tracks and can overtake there.
 
+## Offline
+
+The game installs itself for offline play: on the first visit the service worker stores every file, and the
+level sheet then shows 「已儲存到裝置，無網絡亦可遊玩」. After that it starts with no network, from the browser
+or from the Home Screen. When online it checks for a newer version each time it opens.
+
+An empty train running non-stop (a relief train, a train you dragged to another station, a train going back
+to the depot) may use the Airport Express tracks, so it overtakes trains standing in the Tung Chung Line
+platforms between Kowloon and Tsing Yi and at Sunny Bay.
+
 ## East Rail Line
 
 The level sheet has a second line: the East Rail Line from Admiralty to Lo Wu, with the Lok Ma Chau spur.

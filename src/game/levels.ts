@@ -65,7 +65,7 @@ export const LEVELS: LevelDef[] = [
     id: 'l3', num: 3, title: '空車救場', brief: '早上繁忙時間，東涌、青衣月台往香港人潮湧現，把車廠的空車直接拖去救場。',
     dur: 480, run: { A: 5, T: 6 }, depot: { A: 2, T: 4 }, parked: 'T', feat: { rescue: ['TUC', 'TSY'] }, prio: 0,
     demand: () => 1.0, clock: [7, 10],
-    stars: [31200, 39250, 46150],
+    stars: [31150, 39000, 45750],
     script: (s) => {
       s.at(1.5, () => s.alert('把空車由車廠拖到迫爆的車站救場'));
       // as in the real morning peak: extra trains for the city start from Tung Chung and Tsing Yi
@@ -85,7 +85,7 @@ export const LEVELS: LevelDef[] = [
     id: 'l4', num: 4, title: '壞車清客回廠', brief: '把故障列車拖到下一站清客，再拖回車廠，然後出車補位。',
     dur: 540, run: { A: 5, T: 7 }, depot: { A: 2, T: 2 }, parked: 'T', feat: { dispatch: true }, prio: 0,
     demand: () => 1.15, clock: [9, 12],
-    stars: [19700, 25650, 30800],
+    stars: [19500, 25450, 30550],
     script: (s) => every(s, 20, 490, 62, (i) => s.faultRandom(i % 3 === 1 ? 'A' : 'T')),
   },
   {
@@ -99,7 +99,7 @@ export const LEVELS: LevelDef[] = [
     id: 'l6', num: 6, title: '乘客緊急掣', brief: '列車上有人按緊急掣，點擊列車派員處理，別讓後面塞車。',
     dur: 540, run: { A: 5, T: 7 }, depot: { A: 1, T: 3 }, parked: 'T', feat: { rescue: '*' }, prio: 0,
     demand: () => 1.0, clock: [16.5, 19.5],
-    stars: [27100, 35350, 42450],
+    stars: [27900, 36400, 43700],
     script: (s) => every(s, 15, 510, 30, () => s.alarmRandom()),
   },
   {
@@ -120,7 +120,7 @@ export const LEVELS: LevelDef[] = [
     id: 'l8', num: 8, title: '博覽館散場潮', brief: '演唱會完場，把空車直接拖到博覽館站接走人潮；迪士尼煙花完場，欣澳亦會迫爆。',
     dur: 540, run: { A: 5, T: 6 }, depot: { A: 5, T: 2 }, parked: 'T', feat: { rescue: ['AWE', 'SUN'] }, prio: 0,
     demand: () => 1.25, clock: [21, 24],
-    stars: [32850, 34850, 36550],
+    stars: [32750, 34550, 36050],
     script: (s) => {
       s.at(2, () => s.alert('博覽館演唱會即將散場，預備空車'));
       every(s, 14, 490, 46, (i) => s.wave('AWE', 'A', 0, 110 + (i % 3) * 30, 22, 20, '博覽館散場人潮即將湧到月台'));
@@ -148,7 +148,7 @@ export const LEVELS: LevelDef[] = [
     dur: 600, run: { A: 5, T: 7 }, depot: { A: 3, T: 3 },
     feat: { dispatch: true, rescue: '*', turnback: true, withdraw: true }, prio: 0,
     demand: () => 1.15, clock: [17, 20],
-    stars: [33150, 43250, 51900],
+    stars: [34500, 44950, 53950],
     script: (s) => {
       s.at(1.5, () => s.alert('繁忙時間開始，全綫戒備'));
       every(s, 40, 560, 105, (i) => s.faultRandom(i % 2 ? 'A' : 'T'));
@@ -179,7 +179,7 @@ export const LEVELS: LevelDef[] = [
     posT: ['HOK_dp', 'TD_KOW', 'TD_NAC', 'TD_LAK', 'TU_LAK', 'TU_NAC', 'TU_OLY', 'TU_KOW'],
     feat: { turnback: true, depotLocked: true }, prio: 0,
     demand: () => 1.1, clock: [19.5, 22.5],
-    stars: [20950, 27300, 32750],
+    stars: [20900, 27300, 32750],
     script: (s) => {
       s.setClosed('bridgeDN', true);
       s.setClosed('bridgeUP', true);
@@ -253,7 +253,7 @@ export const LEVELS: LevelDef[] = [
     id: 'e4', net: 'eal', num: 4, title: '壞車清客回廠', brief: '把故障列車拖到下一站清客，再拖回何東樓車廠，然後出車補位。',
     dur: 540, run: { A: 5, T: 9 }, depot: { A: 2, T: 3 }, parked: 'T', feat: { dispatch: true }, prio: 0,
     demand: () => 1.0, clock: [9, 12],
-    stars: [52300, 68200, 81850],
+    stars: [52300, 68250, 81850],
     script: (s) => every(s, 20, 490, 60, (i) => s.faultRandom(i % 3 === 1 ? 'A' : 'T')),
   },
   {
@@ -302,7 +302,7 @@ export const LEVELS: LevelDef[] = [
     dur: 600, run: { A: 5, T: 9 }, depot: { A: 3, T: 4 }, parked: 'T',
     feat: { dispatch: true, race: true, points: ['P_RACN', 'P_RACS'], rescue: '*', turnback: true }, prio: 0,
     demand: () => 0.95, clock: [17, 20],
-    stars: [79600, 103850, 124600],
+    stars: [82400, 107500, 129000],
     script: (s) => {
       s.at(1.5, () => s.alert('賽馬日繁忙時間：留意馬場、口岸及故障列車'));
       every(s, 16, 560, 58, (i) => {

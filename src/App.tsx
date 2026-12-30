@@ -87,6 +87,14 @@ export default function App() {
   const [level, setLevel] = useState<LevelDef | null>(null);
   const [hud, setHud] = useState<Hud | null>(null);
   const [day, setDay] = useState(false);
+  // true once the game's files are stored on the device and it can be played with no network
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    const on = () => setOffline(true);
+    window.addEventListener('offline-ready', on);
+    if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then((r) => r && r.active && on()).catch(() => {});
+    return () => window.removeEventListener('offline-ready', on);
+  }, []);
   const [result, setResult] = useState<{ stars: number; score: number; best: boolean; misroutes: number; carried: number; lapses: number; cost: number } | null>(null);
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -359,6 +367,7 @@ export default function App() {
                 {inProgress && level?.id === cur.id ? '重新開始' : '開始當值'}
               </button>
             </div>
+            {offline && <p className="offline">✓ 已儲存到裝置，無網絡亦可遊玩</p>}
           </div>
         </div>
       )}

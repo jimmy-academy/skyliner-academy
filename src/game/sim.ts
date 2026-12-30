@@ -163,6 +163,8 @@ interface PlanOpts {
   dyn?: Train | null;
   /** a platform track to steer clear of when another serves the same station */
   avoid?: Edge | null;
+  /** an empty, non-stop train: free to use the other line's tracks (the express tracks past stations) */
+  express?: boolean;
 }
 
 export interface Fx {
@@ -584,7 +586,7 @@ export class Sim {
           const iy = dx > 0 ? x.t0.y : -x.t1.y;
           if (ex * ix + ey * iy < 0.5) continue;
           let c = x.len;
-          if ((x.kind === 'A' && o.line === 'T') || (x.kind === 'T' && o.line === 'A')) c *= 4;
+          if (!o.express && ((x.kind === 'A' && o.line === 'T') || (x.kind === 'T' && o.line === 'A'))) c *= 4;
           if (x.siding) c *= 6;
           if (x.term) {
             c += NET.info.termCost(x, o.line);
@@ -654,8 +656,13 @@ export class Sim {
     let bl = Infinity;
     const len = (p: Trav[]) => p.reduce((a, q) => a + q.e.len, 0);
     // a spare train stabled in the siding leaves no room to reverse there
-    const sidingBusy = this.trains.some((t) => t.state === 'parked');
-    for (const g of [(e: Edge) => e.siding && !sidingBusy, (e: Edge) => e.term]) {
+    // every place a train can reverse: each turnback siding that is free, and each terminus
+    const via: ((e: Edge) => boolean)[] = [];
+    for (const e of NET.edges) {
+      if (e.siding && !e.occ.some((q) => (q.train as Train).state === 'parked')) via.push((x) => x === e);
+    }
+    for (const st of NET.stations) if (st.term) via.push((x) => x.term && x.station === st);
+    for (const g of via) {
       const p1 = this.plan(cur, g, o);
       if (!p1 || p1.length < 2) continue;
       const last = p1[p1.length - 1];
@@ -671,17 +678,21 @@ export class Sim {
   }
 
   /** Platform of a station that serves passengers travelling in `dir`. */
-  private platformGoal(st: string, dir: Dir) {
+  private platformGoal(st: string, dir: Dir, line?: Line) {
     const sense = dir ? 1 : -1;
+    // passengers wait on their own line's platforms: a relief train must stop there, not on the other line's track
+    const foreign = line === 'A' ? 'T' : line === 'T' ? 'A' : '';
     // with the running line through the station shut, its middle platform track stands in
     const shut = NET.st(st).platforms.some((e) => !e.siding && !e.term && e.closed && e.sense === sense);
-    return (e: Edge) => !!e.station && e.station.id === st && (e.term || (e.siding ? shut : !shut && e.sense === sense));
+    return (e: Edge) =>
+      !!e.station && e.station.id === st && (e.term || (e.siding ? shut : !shut && e.sense === sense && e.kind !== foreign));
   }
 
   private planRescue(tr: Train) {
     const cur = this.cur(tr);
-    const goal = this.platformGoal(tr.goalSt!, tr.goalDir);
-    const o: PlanOpts = { line: tr.serve, ignoreClosed: true };
+    const goal = this.platformGoal(tr.goalSt!, tr.goalDir, tr.serve);
+    // running empty and non-stop, it may take the express tracks past the stations in between
+    const o: PlanOpts = { line: tr.serve, ignoreClosed: true, express: tr.fault !== 1 };
     const len = (p: Trav[]) => p.reduce((a, q) => a + q.e.len, 0);
     // standing in a platform with a crossover behind it (or at a buffer stop): reverse on the spot
     if (tr.v < 0.01 && (cur.e.turn || cur.e.term || cur.e.siding)) {
@@ -699,7 +710,7 @@ export class Sim {
 
   private planDepot(tr: Train) {
     const cur = this.cur(tr);
-    const best = this.routeVia(cur, (e: Edge) => !!e.depot, { line: tr.line });
+    const best = this.routeVia(cur, (e: Edge) => !!e.depot, { line: tr.line, express: tr.fault !== 1 });
     if (best) this.setRoute(tr, best);
     else {
       // nothing reachable right now (e.g. closure): carry on to the terminus ahead
@@ -890,6 +901,8 @@ export class Sim {
 
   private vlim(tr: Train, e: Edge): number {
     let v = NET.info.line[tr.line].speed * e.slow;
+    // an empty train on the express tracks keeps express pace, so it does not hold up the trains behind
+    if (e.kind === 'A' && tr.empty && tr.mission !== 'service') v = Math.max(v, NET.info.line.A.speed * e.slow);
     if (tr.fault === 1) v *= tr.mission === 'clear' ? 0.62 : 0.4;
     if (tr.wrong && !e.station) v *= 0.85;
     return v;
@@ -1149,7 +1162,7 @@ export class Sim {
         if ((q.d > 0 ? q.e.to : q.e.from) !== p.node || q.d < 0) continue;
         if (this.distToNode(tr, j) > 0.55) break;
         tr.ptsDone.add(p.id);
-        if (p.free && tr.mission !== 'service') break; // a train on special orders keeps its own route
+        if (tr.mission !== 'service') break; // a train on special orders keeps its own route
         const chosen = p.opts[p.set];
         const other = p.opts[p.set ? 0 : 1];
         const wrong = !p.free && (p.set === 0) !== (tr.serve === 'A');
@@ -1666,14 +1679,19 @@ export class Sim {
       if (stub.occ.length || out.occ.length || inn.occ.length || stub.to.token) continue;
       const start: Trav = { e: stub, d: 1 };
       let route: Trav[] | null;
-      if (p.mission === 'rescue') route = this.routeVia(start, this.platformGoal(p.st!, p.dir), { line: p.serve, ignoreClosed: true });
+      if (p.mission === 'rescue') route = this.routeVia(start, this.platformGoal(p.st!, p.dir, p.serve), { line: p.serve, ignoreClosed: true, express: true });
       else {
         const goal = NET.info.exitGoal(p.exit, p.dt.line);
         route = this.plan(start, (e) => e.term && e.station!.id === goal, { line: p.dt.line, ignoreClosed: true });
       }
       this.pending.splice(k, 1);
+      if (!route) {
+        // nowhere to go from here: the train stays in the depot
+        p.dt.out = false;
+        k--;
+        continue;
+      }
       this.depot.splice(this.depot.indexOf(p.dt), 1);
-      if (!route) continue;
       const tr = this.mkTrain(p.dt.line, p.dt.code, [start], stub.len - 0.03);
       tr.mission = p.mission;
       tr.empty = p.mission === 'rescue';
