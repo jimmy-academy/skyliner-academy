@@ -353,4 +353,78 @@ export const LEVELS: LevelDef[] = [
       });
     },
   },
+  // ------------------------------------------------------------ Tseung Kwan O Line
+  {
+    id: 'k1', net: 'tkl', num: 1, title: '晨早出廠', brief: '把列車由將軍澳車廠拖到正綫。橙色列車往寶琳，紫藍色列車往康城。',
+    dur: 420, run: { A: 0, T: 0 }, depot: { A: 3, T: 5 }, feat: { dispatch: true }, prio: 0,
+    demand: () => 1.0, clock: [5.75, 8.25],
+    stars: [16400, 21400, 25700],
+    script: (s) => {
+      s.at(1.5, () => s.alert('把列車由將軍澳車廠拖到正綫出車'));
+    },
+    hint: (s) => (s.hintDone < 3 ? depotHint(s, null, s.hintDone % 2 ? NET.zoneDn : NET.zoneUp) : null),
+  },
+  {
+    id: 'k2', net: 'tkl', num: 2, title: '寶琳定康城', brief: '兩個總站輪流出現人潮。把行駛中的列車拖到另一個總站，它就會改去那邊。',
+    dur: 480, run: { A: 1, T: 7 }, depot: { A: 0, T: 0 }, feat: {}, prio: 0,
+    demand: () => 0.9, clock: [17.5, 20.5],
+    stars: [46400, 50250, 53600],
+    script: (s) => {
+      s.at(1.5, () => s.alert('把列車拖到寶琳或康城，可改變它的目的地'));
+      every(s, 14, 430, 46, (i) => {
+        if (i % 3 !== 2) s.wave('LHP', 'A', 0, 340, 26, 45, '康城站：往北角人潮將至');
+        else s.wave('POA', 'T', 0, 380, 26, 45, '寶琳站：往北角人潮將至');
+      });
+    },
+  },
+  {
+    id: 'k3', net: 'tkl', num: 3, title: '調景嶺轉車潮', brief: '觀塘綫乘客在調景嶺、油塘跨月台轉車。把車廠空車直接拖去救場。',
+    dur: 480, run: { A: 2, T: 5 }, depot: { A: 2, T: 4 }, parked: 'T', feat: { rescue: ['TIK', 'YAT', 'TKO'] }, prio: 0,
+    demand: () => 0.9, clock: [7.5, 10.5],
+    stars: [59050, 60800, 62250],
+    script: (s) => {
+      s.at(1.5, () => s.alert('把空車由車廠拖到迫爆的車站救場'));
+      every(s, 12, 430, 44, (i) => {
+        const k = i % 3;
+        if (k === 0) s.wave('TIK', 'T', 0, 560, 26, 40, '調景嶺站：往北角人潮將至');
+        else if (k === 1) s.wave('YAT', 'T', 1, 520, 26, 40, '油塘站：往將軍澳人潮將至');
+        else s.wave('TKO', 'T', 0, 520, 26, 40, '將軍澳站：往北角人潮將至');
+      });
+    },
+    hint: (s) => {
+      if (s.hintDone >= 2) return null;
+      const inc = s.incoming[0];
+      if (!inc) return null;
+      return depotHint(s, inc.line, s.sidePos(inc.st, inc.dir));
+    },
+  },
+  {
+    id: 'k4', net: 'tkl', num: 4, title: '過海隧道壞車', brief: '把故障列車拖到下一站清客，再拖回將軍澳車廠；有人按緊急掣就點擊列車處理。',
+    dur: 540, run: { A: 2, T: 6 }, depot: { A: 2, T: 3 }, parked: 'T', feat: { dispatch: true }, prio: 0,
+    demand: () => 1.0, clock: [9, 12],
+    stars: [22400, 29200, 35050],
+    script: (s) => {
+      every(s, 20, 490, 66, (i) => s.faultRandom(i % 3 === 1 ? 'A' : 'T'));
+      every(s, 45, 500, 70, () => s.alarmRandom());
+    },
+  },
+  {
+    id: 'k5', net: 'tkl', num: 5, title: '終極繁忙時間', brief: '傍晚放工：兩個總站、調景嶺轉車潮、壞車同時出現，並可用「調景嶺折返」加密過海班次。',
+    dur: 600, run: { A: 2, T: 6 }, depot: { A: 3, T: 4 }, parked: 'T',
+    feat: { dispatch: true, rescue: '*', turnback: true }, prio: 0,
+    demand: () => 1.0, clock: [17, 20],
+    stars: [30550, 39900, 47850],
+    script: (s) => {
+      s.at(1.5, () => s.alert('繁忙時間：留意北角、油塘、調景嶺及兩個總站'));
+      every(s, 14, 560, 44, (i) => {
+        const k = i % 4;
+        if (k === 0) s.wave('NOP', 'T', 1, 620, 28, 40, '北角站：放工人潮將至');
+        else if (k === 1) s.wave('YAT', 'T', 1, 520, 26, 40, '油塘站：往將軍澳人潮將至');
+        else if (k === 2) s.wave('LHP', 'A', 0, 420, 26, 45, '康城站：往北角人潮將至');
+        else s.wave('TIK', 'T', 1, 520, 26, 40, '調景嶺站：往將軍澳人潮將至');
+      });
+      every(s, 40, 540, 100, (i) => s.faultRandom(i % 2 ? 'A' : 'T'));
+      every(s, 30, 560, 75, () => s.alarmRandom());
+    },
+  },
 ];

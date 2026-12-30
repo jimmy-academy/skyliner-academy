@@ -6,6 +6,8 @@ import { Pt, Poly, bezier } from './geom';
 export const U = 0.085; // half the spacing between adjacent tracks (km)
 export const PL = 0.31; // half platform length
 export const TRAIN_LEN = 0.5;
+/** The playable networks. */
+export type NetId = 'tcl' | 'eal' | 'tkl';
 
 export type Line = 'A' | 'T';
 export type Kind = 'A' | 'T' | 'S' | 'D' | 'X';

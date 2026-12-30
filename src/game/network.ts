@@ -12,8 +12,10 @@ import { Pt, Poly, spline } from './geom';
 import { ll } from './mapdata';
 
 export * from './netkit';
-import { U, PL, kit, Line, Edge, Station, Node, Signal, Points, Sets } from './netkit';
+import { U, PL, kit, Line, Edge, Station, Node, Signal, Points, Sets, NetId } from './netkit';
 import { buildEAL } from './network-eal';
+import { buildTKL } from './network-tkl';
+import { MapDef, TCL_MAP } from './mapdata';
 
 // ------------------------------------------------------------ centre-lines
 
@@ -407,7 +409,7 @@ function build(): Net {
   };
 
   return {
-    id: 'tcl', info, M, nodes, edges, stations, signals, points, E, drl,
+    id: 'tcl', map: TCL_MAP, info, M, nodes, edges, stations, signals, points, E, drl,
     st: (id: string) => stMap.get(id)!,
     ch: { h, k, o, n, l, t, s, z, cJ, bA, bW, tm, a1, a2, c1, c1b, c2, c2b, D0, D1, eA, wA, cL, cL2, TM1: cm.TM1, TM2: cm.TM2, KS1: cm.KS1, KS2: cm.KS2 },
     yardTracks, yardOutline, shed, slots,
@@ -449,7 +451,11 @@ export interface LineInfo {
 }
 
 export interface NetInfo {
-  id: 'tcl' | 'eal';
+  id: NetId;
+  /** one fleet with two outer ends: a train in service can be sent to the other end */
+  reroute?: boolean;
+  /** depot exit a train bound for the outer end of its line leaves by (default: the outer one) */
+  outExit?: (line: Line) => 'E' | 'W';
   title: string;
   /** name of the city end, for labels */
   city: string;
@@ -491,7 +497,8 @@ export interface NetInfo {
 }
 
 export interface Net {
-  id: 'tcl' | 'eal';
+  id: NetId;
+  map: MapDef;
   info: NetInfo;
   M: Poly;
   nodes: Node[];
@@ -521,9 +528,9 @@ export interface Net {
   stubs: Record<'E' | 'W', [string, string, string]>;
 }
 
-export const NETS: Record<'tcl' | 'eal', Net> = { tcl: build(), eal: buildEAL() };
+export const NETS: Record<NetId, Net> = { tcl: build(), eal: buildEAL(), tkl: buildTKL() };
 /** The network in play. Importers see the current one (live binding). */
 export let NET: Net = NETS.tcl;
-export function useNet(id: 'tcl' | 'eal') {
+export function useNet(id: NetId) {
   NET = NETS[id];
 }

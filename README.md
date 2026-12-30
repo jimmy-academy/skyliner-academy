@@ -104,6 +104,17 @@ whole line fills a tall screen. Train capacity (about 2,750) is derived from the
 82,500 passengers an hour each way at about a train every two minutes; station demand is tuned for play rather
 than taken from ridership figures.
 
+## Tseung Kwan O Line
+
+A third line on the level sheet: North Point to Po Lam with the LOHAS Park branch, five levels.
+
+- Orange trains run to Po Lam and purple-blue ones to LOHAS Park, the colours of the platform indicator lights.
+  Drag a running train onto the other terminus to send it there instead.
+- The turnback siding in the tunnel west of Tiu Keng Leng turns trains short (`調景嶺折返`) and holds a spare.
+- Tseung Kwan O depot lies beside the LOHAS Park branch. A Po Lam train leaves the depot towards Tiu Keng Leng and
+  turns in the siding.
+- The line is only about nine kilometres long, so its map is drawn 2.6 times larger than the others.
+
 ## Layout of the code
 
 ```

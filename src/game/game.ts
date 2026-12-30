@@ -222,8 +222,8 @@ export class Game {
     add(NET.depotLabel.x, NET.depotLabel.y);
     if (NET.id === 'tcl') add(-24.3, -2.9); // keep the airport terminal and runways in the frame
     // room for the HUD pill (and, on East Rail, the alert under it) and for the mood chip
-    const pt = this.pad.t + (NET.id === 'eal' ? 112 : 72);
-    const pb = this.pad.b + (NET.id === 'eal' ? 78 : 54);
+    const pt = this.pad.t + (NET.id === 'tcl' ? 72 : 112);
+    const pb = this.pad.b + (NET.id === 'tcl' ? 54 : 78);
     const pl = this.pad.l + 22;
     const pr = this.pad.r + 22;
     const z = Math.min((W - pl - pr) / (u1 - u0), (H - pt - pb) / (v1 - v0));

@@ -14,6 +14,7 @@
 
 import { Pt, Poly, spline } from './geom';
 import { ll } from './mapdata';
+import { EAL_MAP } from './mapdata-eal';
 import { U, PL, kit, Edge, Line } from './netkit';
 import type { Net, NetInfo } from './network';
 
@@ -293,7 +294,7 @@ export function buildEAL(): Net {
   const rc = R.off(rr, -0.58);
   const racecourse = { c: rc, ang: Math.atan2(rt.y, rt.x), rx: 0.52, ry: 0.23 };
   const info: NetInfo = {
-    id: 'eal', title: '東鐵綫', city: '金鐘', depotName: '何東樓車廠',
+    id: 'eal', title: '東鐵綫', city: '金鐘', depotName: '何東樓車廠', reroute: true,
     line: {
       A: {
         name: '東鐵綫（落馬洲）', code: 'M', speed: 0.34, cap: 275, platCap: 100, dn: '落馬洲',
@@ -334,7 +335,7 @@ export function buildEAL(): Net {
   };
 
   return {
-    id: 'eal', info, M, nodes, edges, stations, signals: K.signals, points, E, drl: null, racecourse,
+    id: 'eal', map: EAL_MAP, info, M, nodes, edges, stations, signals: K.signals, points, E, drl: null, racecourse,
     st: (id: string) => stMap.get(id)!,
     ch: { a, e, h, m, k, w, s, f, u, p, o, n, g, z, cJ, cA, cB, eA, wA, D0, D1, rr },
     yardTracks, yardOutline, shed, slots,

@@ -227,7 +227,18 @@ export interface MapDef {
   pools: [number, number, number][];
   /** rivers and channels drawn across the land */
   rivers: { pts: Pt[]; w: number }[];
+  /** lon/lat → world km, where the map is not drawn at the default scale */
+  proj?: (lon: number, lat: number) => Pt;
 }
+
+/**
+ * A projection that magnifies a small area: short lines are drawn larger than life so their
+ * stations sit as far apart, in track widths, as those of the long lines.
+ */
+export const magnified = (lon0: number, lat0: number, k: number) => (lon: number, lat: number): Pt => ({
+  x: (lon - lon0) * KX * k,
+  y: -(lat - lat0) * KY * k,
+});
 
 export const TCL_MAP: MapDef = {
   lands: LANDS, hills: HILLS, grids: GRIDS, labels: AREA_LABELS, rivers: [],

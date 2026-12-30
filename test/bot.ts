@@ -108,6 +108,23 @@ export function bot(s: Sim) {
     }
   }
 
+  // one fleet, two outer ends: send a train to the other end when that one is the more crowded
+  if (NET.info.reroute && s.feat.control !== false) {
+    for (const tr of s.trains) {
+      if (tr.mission !== 'service' || tr.route[tr.ri].e.sense * tr.route[tr.ri].d < 0) continue;
+      const z = s.trainZones(tr).find((q) => q.kind === 'reroute');
+      if (!z) continue;
+      const other = tr.serve === 'A' ? 'T' : 'A';
+      const own = NET.info.ends(tr.serve, 1)[0];
+      const far = NET.info.ends(other, 1)[0];
+      const need = s.pressureDir(far, other, 0) - s.pressureDir(own, tr.serve, 0);
+      if (need > 0.5 && s.t - (lastRescue['re' + far] || -99) > 16) {
+        lastRescue['re' + far] = s.t;
+        z.exec();
+      }
+    }
+  }
+
   // depot
   for (const d of s.depot.slice()) {
     const z = s.depotZones(d);
@@ -132,7 +149,7 @@ export function bot(s: Sim) {
     const disp = z.filter((q) => q.kind === 'dispatch');
     if (disp.length && s.feat.dispatch && s.t - lastDispatch > 9) {
       const run = s.trains.filter((t) => t.line === d.line && t.mission === 'service').length;
-      const want = NET.id === 'eal' ? (d.line === 'A' ? 5 : 9) : d.line === 'A' ? 5 : 7;
+      const want = NET.id === 'eal' ? (d.line === 'A' ? 5 : 9) : NET.id === 'tkl' ? (d.line === 'A' ? 2 : 6) : d.line === 'A' ? 5 : 7;
       // only when that line's platforms are actually filling up: every train out costs money
       const need = NET.stations.some((st) => NET.info.line[d.line].order.includes(st.id) && s.pressure(st.id, d.line).p > 0.3);
       if (run < want && (need || run < 2)) {

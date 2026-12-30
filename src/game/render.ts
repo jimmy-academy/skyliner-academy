@@ -4,7 +4,6 @@
 
 import { NET, Edge, U, Line } from './network';
 import { RUNWAYS, TERMINALS, ROAD_BRIDGES, TCL_MAP, MapDef, ll } from './mapdata';
-import { EAL_MAP } from './mapdata-eal';
 import { Pt, clamp } from './geom';
 import { Sim, Train, Zone, PAX, DRL_CAP, platCap, Trav, DepotTrain } from './sim';
 
@@ -79,6 +78,17 @@ const PALS: Record<string, Record<Line, LinePal>> = {
       col: '#53B7E8', lite: '#a8dcf7', glow: '96,190,240', body: '#3c9fd6', bright: '#5cbdf0', cross: '#7fd0ff',
       pale: [224, 243, 255], crossPale: [170, 220, 250], paleHex: '#e0f3ff', chip: '#3f9fd4', chipInk: 'rgba(226,244,255,0.85)',
     },
+  },
+};
+// Tseung Kwan O Line: colours of the platform indicator lights
+PALS.tkl = {
+  A: {
+    col: '#7C83FF', lite: '#c3c7ff', glow: '140,146,255', body: '#666ee8', bright: '#8a91ff', cross: '#a3a9ff',
+    pale: [232, 234, 255], crossPale: [196, 200, 255], paleHex: '#e8eaff', chip: '#6a72ea', chipInk: 'rgba(232,234,255,0.85)',
+  },
+  T: {
+    col: '#F5A13C', lite: '#ffd08a', glow: '255,170,70', body: '#e58f26', bright: '#ffab45', cross: '#ffb65c',
+    pale: [255, 240, 214], crossPale: [255, 216, 160], paleHex: '#fff0d6', chip: '#e6902a', chipInk: 'rgba(255,240,214,0.85)',
   },
 };
 let LP: Record<Line, LinePal> = PALS.tcl;
@@ -201,7 +211,7 @@ let LAND_ALL: Pt[][] = [...MAP.lands.map((l) => l.pts), NET.yardOutline];
 
 /** Point the map, the line colours and both themes at the network now in play. */
 function applyNet() {
-  MAP = NET.id === 'eal' ? EAL_MAP : TCL_MAP;
+  MAP = NET.map;
   LP = PALS[NET.id];
   LAND_ALL = [...MAP.lands.map((l) => l.pts), ...(NET.yardOutline.length ? [NET.yardOutline] : [])];
   const info = NET.info;
@@ -371,7 +381,7 @@ export class Renderer {
     ctx.fillStyle = TH.bg;
     ctx.fillRect(0, 0, W, H);
     const pool = (lon: number, lat: number, r: number, col: string) => {
-      const p = toS(ll(lon, lat));
+      const p = toS((MAP.proj || ll)(lon, lat));
       const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * cam.z);
       g.addColorStop(0, col);
       g.addColorStop(1, TH.poolEnd);

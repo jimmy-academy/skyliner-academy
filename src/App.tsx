@@ -31,14 +31,15 @@ const store = (s: Save) => {
   }
 };
 
-type NetId = 'tcl' | 'eal';
+import type { NetId } from './game/netkit';
 const netOf = (l: LevelDef): NetId => l.net || 'tcl';
 const NETS: { id: NetId; name: string }[] = [
   { id: 'tcl', name: '機場快綫＋東涌綫' },
   { id: 'eal', name: '東鐵綫' },
+  { id: 'tkl', name: '將軍澳綫' },
 ];
 /** level ids are a letter for the line followed by the level number */
-const PREFIX: Record<NetId, string> = { tcl: 'l', eal: 'e' };
+const PREFIX: Record<NetId, string> = { tcl: 'l', eal: 'e', tkl: 'k' };
 
 const unlocked = (lv: LevelDef, sv: Save): boolean => {
   if (sv.free) return true;
@@ -218,7 +219,7 @@ export default function App() {
           <div className="hud">
             <div className="pill">
               <button className="lv" onClick={openMenu} aria-label="選擇關卡">
-                {level.special ? '特' : `${netOf(level) === 'eal' ? 'E' : 'L'}${level.num}`}
+                {level.special ? '特' : `${PREFIX[netOf(level)].toUpperCase()}${level.num}`}
               </button>
               <div className="goal" aria-label="載客目標">
                 <div className="track">
@@ -294,7 +295,7 @@ export default function App() {
                           <i className="dot t" />
                         </>
                       ) : (
-                        <i className="dot e" />
+                        <i className={`dot ${PREFIX[q.id]}`} />
                       )}
                       {q.name}
                     </button>

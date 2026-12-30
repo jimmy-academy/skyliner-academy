@@ -2,7 +2,7 @@
 // braking behind trains, red signals, junction locking), passengers,
 // incidents and the player's commands. DOM-free and deterministic.
 
-import { NET, Edge, Node, Station, Line, Signal, Points, TRAIN_LEN, useNet } from './network';
+import { NET, Edge, Node, Station, Line, Signal, Points, TRAIN_LEN, useNet, NetId } from './network';
 import { rng } from './geom';
 
 export interface Trav {
@@ -105,7 +105,7 @@ export interface Hint {
 export interface LevelDef {
   id: string;
   /** which network the level is played on (default: Airport Express + Tung Chung Line) */
-  net?: 'tcl' | 'eal';
+  net?: NetId;
   num: number;
   special?: string;
   title: string;
@@ -1554,7 +1554,7 @@ export class Sim {
       }
     }
     // One fleet, two northern ends: a train in service can be sent to the other one.
-    if (NET.id === 'eal' && this.feat.control !== false && tr.mission === 'service' && !tr.fault && !tr.alarm && tr.state !== 'cleared') {
+    if (NET.info.reroute && this.feat.control !== false && tr.mission === 'service' && !tr.fault && !tr.alarm && tr.state !== 'cleared') {
       const other: Line = tr.serve === 'A' ? 'T' : 'A';
       const end = NET.info.ends(other, 1)[0];
       const st = NET.st(end);
@@ -1591,10 +1591,10 @@ export class Sim {
     const z: Zone[] = [];
     if (dt.out || dt.readyAt > this.t || this.feat.depotLocked) return z;
     {
-      z.push({ kind: 'dispatch', x: NET.zoneUp.x, y: NET.zoneUp.y, label: `往${NET.info.city}`, exec: () => this.dispatch(dt, 'E', 'service', null) });
+      z.push({ kind: 'dispatch', x: NET.zoneUp.x, y: NET.zoneUp.y, label: `往${NET.info.city}`, exec: () => this.dispatch(dt, 'E', 'service', NET.info.exitGoal('E', dt.line)) });
       z.push({
         kind: 'dispatch', x: NET.zoneDn.x, y: NET.zoneDn.y, label: `往${NET.info.line[dt.line].dn}`,
-        exec: () => this.dispatch(dt, 'W', 'service', null),
+        exec: () => this.dispatch(dt, NET.info.outExit ? NET.info.outExit(dt.line) : 'W', 'service', NET.info.exitGoal('W', dt.line)),
       });
     }
     for (const zn of this.stationTargets(dt.line, (st, d, serve, keep) =>
@@ -1681,8 +1681,9 @@ export class Sim {
       let route: Trav[] | null;
       if (p.mission === 'rescue') route = this.routeVia(start, this.platformGoal(p.st!, p.dir, p.serve), { line: p.serve, ignoreClosed: true, express: true });
       else {
-        const goal = NET.info.exitGoal(p.exit, p.dt.line);
-        route = this.plan(start, (e) => e.term && e.station!.id === goal, { line: p.dt.line, ignoreClosed: true });
+        // straight to that terminus, or by way of a place to turn round if it lies behind
+        const goal = p.st || NET.info.exitGoal(p.exit, p.dt.line);
+        route = this.routeVia(start, (e) => e.term && e.station!.id === goal, { line: p.dt.line, ignoreClosed: true });
       }
       this.pending.splice(k, 1);
       if (!route) {
@@ -1695,7 +1696,7 @@ export class Sim {
       const tr = this.mkTrain(p.dt.line, p.dt.code, [start], stub.len - 0.03);
       tr.mission = p.mission;
       tr.empty = p.mission === 'rescue';
-      tr.goalSt = p.st;
+      tr.goalSt = p.mission === 'rescue' ? p.st : null;
       tr.goalDir = p.dir;
       tr.keep = p.keep;
       tr.serve = p.serve;
