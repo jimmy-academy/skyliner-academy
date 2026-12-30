@@ -7,7 +7,7 @@ export const U = 0.085; // half the spacing between adjacent tracks (km)
 export const PL = 0.31; // half platform length
 export const TRAIN_LEN = 0.5;
 /** The playable networks. */
-export type NetId = 'tcl' | 'eal' | 'tkl';
+export type NetId = 'tcl' | 'eal' | 'tkl' | 'lrt';
 
 export type Line = 'A' | 'T';
 export type Kind = 'A' | 'T' | 'S' | 'D' | 'X';
@@ -130,7 +130,13 @@ export type Sets = Record<string, Edge[]>;
  * @param alias where one centre-line starts or ends on another: maps (line, chainage) to the
  *              (line, chainage) it coincides with, so both share the same nodes there
  */
-export function kit(CL: Record<string, Poly>, alias: (cl: string, c: number) => [string, number] | null) {
+export function kit(
+  CL: Record<string, Poly>,
+  alias: (cl: string, c: number) => [string, number] | null,
+  opt: { pl?: number } = {},
+) {
+  /** half platform length on this network */
+  const PLk = opt.pl ?? PL;
   const sets: Sets = {};
   const nodes: Node[] = [];
   const edges: Edge[] = [];
@@ -231,7 +237,7 @@ export function kit(CL: Record<string, Poly>, alias: (cl: string, c: number) => 
     for (let i = 0; i < cs.length - 1; i++) {
       const mid = (cs[i] + cs[i + 1]) / 2;
       const st = stations.find(
-        (q) => q.cl === cl && Math.abs(q.c - mid) < 1e-3 && Math.abs(Math.abs(cs[i + 1] - cs[i]) - 2 * PL) < 1e-3,
+        (q) => q.cl === cl && Math.abs(q.c - mid) < 1e-3 && Math.abs(Math.abs(cs[i + 1] - cs[i]) - 2 * PLk) < 1e-3,
       );
       out.push(seg(st ? `${prefix}_${st.id}` : `${prefix}${i + first}`, cl, off, cs[i], cs[i + 1], { kind, station: st?.id }));
     }
@@ -241,8 +247,8 @@ export function kit(CL: Record<string, Poly>, alias: (cl: string, c: number) => 
   /** Two-platform terminus with a scissors crossover in the throat. */
   const terminus = (st: string, cl: string, c: number, sign: 1 | -1, arrOff: number, depOff: number, kind: Kind, extraOff?: number) => {
     const co = c - sign * 0.85;
-    const ci = c - sign * PL;
-    const cbuf = c + sign * (PL + 0.02);
+    const ci = c - sign * PLk;
+    const cbuf = c + sign * (PLk + 0.02);
     const Bu = `${st}_u`, Bd = `${st}_d`, Bt = `${st}_t`;
     seg(`${st}_at`, cl, arrOff, co, ci, { kind, blocks: [Bu] });
     seg(`${st}_ap`, cl, arrOff, ci, cbuf, { kind, blocks: [Bu], station: st, term: true, bidir: true });
@@ -327,8 +333,8 @@ export function kit(CL: Record<string, Poly>, alias: (cl: string, c: number) => 
       if (e) splitHead(e, cl, off, cc);
       return !!e || hasNode(cl, off, cc);
     };
-    if (dn && at(-o, c - PL - rx)) dn.turn = conn(`${st}_rd`, cl, o, c - PL, -o, c - PL - rx);
-    if (up && at(o, c + PL + rx)) up.turn = conn(`${st}_ru`, cl, -o, c + PL, o, c + PL + rx);
+    if (dn && at(-o, c - PLk - rx)) dn.turn = conn(`${st}_rd`, cl, o, c - PLk, -o, c - PLk - rx);
+    if (up && at(o, c + PLk + rx)) up.turn = conn(`${st}_ru`, cl, -o, c + PLk, o, c + PLk + rx);
   };
 
   /** A turnback siding between the running lines, entered and left from either end. */

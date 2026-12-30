@@ -80,6 +80,17 @@ const PALS: Record<string, Record<Line, LinePal>> = {
     },
   },
 };
+// Light Rail: gold for 614P, green for 615P
+PALS.lrt = {
+  A: {
+    col: '#E0B028', lite: '#ffe08a', glow: '236,190,60', body: '#c99a18', bright: '#f0c040', cross: '#ffd766',
+    pale: [255, 246, 214], crossPale: [255, 232, 160], paleHex: '#fff6d6', chip: '#c99a18', chipInk: 'rgba(255,246,214,0.85)',
+  },
+  T: {
+    col: '#3CC7A0', lite: '#9cf0d4', glow: '70,210,170', body: '#26a886', bright: '#4ad6b0', cross: '#7fe6c6',
+    pale: [224, 250, 242], crossPale: [170, 236, 216], paleHex: '#e0faf2', chip: '#28aa88', chipInk: 'rgba(224,250,242,0.85)',
+  },
+};
 // Tseung Kwan O Line: colours of the platform indicator lights
 PALS.tkl = {
   A: {
@@ -1103,6 +1114,8 @@ export class Renderer {
     const chips = sim.depot.length > 0 || !!sim.feat.depotLocked;
     for (const line of ['A', 'T'] as const) {
       if (!chips) break;
+      // one fleet: a single chip
+      if (NET.info.oneFleet && line === 'A') continue;
       const ready = sim.depot.filter((d) => d.line === line && !d.out && d.readyAt <= sim.t).length;
       const usable = ready > 0 && !sim.feat.depotLocked;
       const p = this.w2s(NET.chip[line].x, NET.chip[line].y);
@@ -1555,10 +1568,13 @@ export class Renderer {
     const z = cam.z;
     const cw = clamp(z * 0.064, 4.8, 11);
     const cl = 0.11 * z;
-    const isA = tr.line === 'A';
+    // one fleet (Light Rail): a vehicle wears the colour of the route it is working
+    const ln: Line = NET.info.oneFleet ? tr.serve : tr.line;
+    const isA = ln === 'A';
+    const npc = tr.mission === 'npc'; // another route's vehicle: grey, not ours to control
     const faulty = tr.fault === 1;
-    const out = tr.mission === 'depot' || tr.state === 'parked';
-    const key = faulty ? (pulse > 0.5 ? 'R' : 'Y') : tr.empty ? (TH.day ? 'D' : 'W') : tr.line;
+    const out = tr.mission === 'depot' || tr.state === 'parked' || npc;
+    const key = faulty ? (pulse > 0.5 ? 'R' : 'Y') : npc ? 'D' : tr.empty ? (TH.day ? 'D' : 'W') : ln;
     const c = this.w2s(tr.x, tr.y);
     if (c.x < -80 || c.y < -80 || c.x > this.W + 80 || c.y > this.H + 80) return;
 
@@ -1583,15 +1599,15 @@ export class Renderer {
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
 
-    const body = faulty ? (pulse > 0.5 ? '#d8303f' : '#c98a16') : out ? '#4a5a72' : tr.empty ? '#cfdcee' : LP[tr.line].body;
-    const cross = tr.serve !== tr.line; // working the other line in an emergency: its colour shows on the roof
+    const body = faulty ? (pulse > 0.5 ? '#d8303f' : '#c98a16') : out ? '#4a5a72' : tr.empty ? '#cfdcee' : LP[ln].body;
+    const cross = !NET.info.oneFleet && tr.serve !== tr.line; // working the other line in an emergency: its colour shows on the roof
     const lite = faulty ? '#ffe9c2' : out ? '#93a3ba' : cross ? LP[tr.serve].cross
-      : tr.empty ? LP[tr.line].bright : LP[tr.line].paleHex;
+      : tr.empty ? LP[ln].bright : LP[ln].paleHex;
     const fill = tr.empty || cross ? 1 : 0.28 + 0.72 * clamp(tr.load / tr.cap, 0, 1);
     const inService = !faulty && !out && !tr.empty;
     const ratio = clamp(tr.load / tr.cap, 0, 1);
     const mix = (a: number[], b: number[], k: number) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k)).join(',')})`;
-    const pale = cross ? LP[tr.serve].crossPale : LP[tr.line].pale;
+    const pale = cross ? LP[tr.serve].crossPale : LP[ln].pale;
     const loadCol = ratio < 0.5 ? mix(pale, [255, 214, 64], ratio / 0.5) : mix([255, 214, 64], [255, 62, 80], (ratio - 0.5) / 0.5);
     for (let k = tr.cars.length - 1; k >= 0; k--) {
       const car = tr.cars[k];
@@ -1663,15 +1679,16 @@ export class Renderer {
     const hy = mp.y + Math.sin(na) * off;
     if (!ui.demo) {
       // say why a train is not calling at stations, so a non-stop run never looks like a mistake
-      const tag = tr.state === 'parked' ? ' 後備' : tr.mission === 'depot' ? ' 回廠' : tr.mission === 'clear' ? ' 清客'
+      const tag = npc ? '' : tr.state === 'parked' ? ' 後備' : tr.mission === 'depot' ? ' 回廠' : tr.mission === 'clear' ? ' 清客'
         : tr.empty ? ' 空車' : cross ? ' 代行' : '';
-      const code = tr.code + tag;
+      // Light Rail vehicles show the route number they are working
+      const code = (npc ? tr.code : NET.info.line[tr.serve].tag || tr.code) + tag;
       ctx.font = `700 8.5px ${MONO}`;
       const w = ctx.measureText(code).width + 7;
       rr(ctx, hx - w / 2, hy - 6, w, 12, 6);
       ctx.fillStyle = tag ? 'rgba(236,243,252,0.94)' : 'rgba(6,13,26,0.78)';
       ctx.fill();
-      ctx.fillStyle = tag ? '#10203a' : faulty ? '#ffb0b6' : isA ? COL.Alite : COL.Tlite;
+      ctx.fillStyle = tag ? '#10203a' : faulty ? '#ffb0b6' : npc ? '#aab6c8' : isA ? COL.Alite : COL.Tlite;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(code, hx, hy + 0.5);

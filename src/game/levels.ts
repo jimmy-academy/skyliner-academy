@@ -427,4 +427,65 @@ export const LEVELS: LevelDef[] = [
       every(s, 30, 560, 75, () => s.alarmRandom());
     },
   },
+  // ------------------------------------------------------------ Light Rail 614P / 615P
+  {
+    id: 'r1', net: 'lrt', num: 1, title: '晨早出車', brief: '把輕鐵由車廠拖到正綫。列車在兆康和屯門碼頭會自動由 614P 轉做 615P（或相反），一直循環。兩個方向都要有車。',
+    dur: 420, run: { A: 0, T: 0 }, depot: { A: 0, T: 10 }, feat: { dispatch: true }, prio: 0, npc: 0.6,
+    demand: () => 1.0, clock: [5.75, 8.25],
+    stars: [5700, 7450, 8900],
+    script: (s) => {
+      s.at(1.5, () => s.alert('把輕鐵由車廠拖到正綫，兩個方向都要有車'));
+    },
+    hint: (s) => (s.hintDone < 3 ? depotHint(s, null, s.hintDone % 2 ? NET.zoneDn : NET.zoneUp) : null),
+  },
+  {
+    id: 'r2', net: 'lrt', num: 2, title: '兆康轉車潮', brief: '屯馬綫乘客在兆康轉乘輕鐵，月台一浪接一浪。把車廠的空車直接拖到兆康救場。',
+    dur: 480, run: { A: 4, T: 4 }, depot: { A: 0, T: 6 }, feat: { rescue: ['SIH', 'TOC'] }, prio: 0, npc: 0.8,
+    demand: () => 0.9, clock: [17.5, 20.5],
+    stars: [13950, 14750, 15450],
+    script: (s) => {
+      s.at(1.5, () => s.alert('把空車由車廠拖到兆康或市中心救場'));
+      every(s, 12, 430, 42, (i) => {
+        const k = i % 3;
+        if (k === 0) s.wave('SIH', 'A', 0, 85, 24, 40, '兆康站：往市中心（614P）人潮將至');
+        else if (k === 1) s.wave('SIH', 'T', 1, 85, 24, 40, '兆康站：往良景（615P）人潮將至');
+        else s.wave('TOC', 'A', 1, 65, 24, 40, '市中心站：往兆康人潮將至');
+      });
+    },
+    hint: (s) => {
+      if (s.hintDone >= 2) return null;
+      const inc = s.incoming[0];
+      if (!inc) return null;
+      return depotHint(s, null, s.sidePos(inc.st, inc.dir));
+    },
+  },
+  {
+    id: 'r3', net: 'lrt', num: 3, title: '車多塞路', brief: '路面已有太多輕鐵，連同 614、615、507、610、505 的列車（灰色，不能控制）一齊塞住月台。把多餘的列車拖回車廠，讓全綫行得順。',
+    dur: 480, run: { A: 10, T: 12 }, depot: { A: 0, T: 0 }, feat: {}, prio: 0, npc: 1.6,
+    posA: ['I_SHE', 'I_GOV', 'I_ONT', 'I_PUT', 'I_SAH', 'I_FUT', 'O_PRV', 'O_HFT', 'O_TOC', 'O_SLU', 'O_TMP'],
+    posT: ['I_KEL', 'I_KIS', 'I_LEK', 'I_SHP', 'I_TSW', 'I_LUM', 'I_BUT', 'O_MEG', 'O_LRD', 'O_TST', 'O_MIK', 'O_SAW', 'O_TNK', 'O_CHC'],
+    demand: () => 0.85, clock: [12, 15],
+    stars: [14900, 15600, 16150],
+    script: (s) => {
+      s.at(1.5, () => s.alert('車太多反而塞車：把多餘的列車拖回車廠'));
+    },
+  },
+  {
+    id: 'r4', net: 'lrt', num: 4, title: '終極繁忙時間', brief: '放學放工：兆康、市中心、良景人潮，加上壞車、緊急掣和其他路綫的列車。車太少會迫爆，太多會塞車。',
+    dur: 540, run: { A: 4, T: 5 }, depot: { A: 0, T: 6 }, feat: { dispatch: true, rescue: '*' }, prio: 0, npc: 1.1,
+    demand: () => 1.0, clock: [16.5, 19.5],
+    stars: [10700, 13950, 16750],
+    script: (s) => {
+      s.at(1.5, () => s.alert('繁忙時間：留意兆康、市中心及良景'));
+      every(s, 14, 500, 40, (i) => {
+        const k = i % 4;
+        if (k === 0) s.wave('SIH', 'T', 1, 85, 24, 40, '兆康站：往良景（615P）人潮將至');
+        else if (k === 1) s.wave('TOC', 'A', 1, 65, 24, 40, '市中心站：往兆康人潮將至');
+        else if (k === 2) s.wave('SIH', 'A', 0, 85, 24, 40, '兆康站：往市中心（614P）人潮將至');
+        else s.wave('LEK', 'T', 0, 55, 24, 40, '良景站：往兆康人潮將至');
+      });
+      every(s, 50, 500, 110, () => s.faultRandom(null));
+      every(s, 30, 520, 70, () => s.alarmRandom());
+    },
+  },
 ];

@@ -115,6 +115,20 @@ A third line on the level sheet: North Point to Po Lam with the LOHAS Park branc
   turns in the siding.
 - The line is only about nine kilometres long, so its map is drawn 2.6 times larger than the others.
 
+## Light Rail 614P / 615P
+
+A fourth network: the Light Rail loop in Tuen Mun, four levels.
+
+- 614P (gold, east side of town) and 615P (green, west side) both run between Tuen Mun Ferry Pier and Siu Hong. At
+  either end a vehicle changes route number and carries on, so the pair works as one loop in both directions.
+  The tag on each vehicle shows the route it is working.
+- Grey vehicles belong to other routes that share the track (614, 615, 507, 610, 505). They cannot be controlled.
+  They call at the stops and take up platform time, so putting too many vehicles out slows everyone down.
+- One fleet, one depot chip. Drag a vehicle to the depot to take it off when the loop is crowded.
+
+This network is schematic: stop positions are placed from memory of the town's layout, the other routes are
+modelled only where they overlap these two, and the area is drawn 3.2 times larger than the heavy-rail maps.
+
 ## Layout of the code
 
 ```

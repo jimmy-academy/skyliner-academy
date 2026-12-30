@@ -15,6 +15,7 @@ export * from './netkit';
 import { U, PL, kit, Line, Edge, Station, Node, Signal, Points, Sets, NetId } from './netkit';
 import { buildEAL } from './network-eal';
 import { buildTKL } from './network-tkl';
+import { buildLRT } from './network-lrt';
 import { MapDef, TCL_MAP } from './mapdata';
 
 // ------------------------------------------------------------ centre-lines
@@ -433,6 +434,8 @@ function build(): Net {
 
 export interface LineInfo {
   name: string;
+  /** shown on the train instead of its headcode (a route number) */
+  tag?: string;
   /** letter that starts this line's headcodes */
   code: string;
   /** km per second at line speed */
@@ -454,6 +457,22 @@ export interface NetInfo {
   id: NetId;
   /** one fleet with two outer ends: a train in service can be sent to the other end */
   reroute?: boolean;
+  /**
+   * A circular working: the stations where a vehicle changes route number and carries on round
+   * (Light Rail 614P ↔ 615P). Trains never reverse; each track is one-way.
+   */
+  loop?: string[];
+  /** every vehicle is the same: it is drawn in the colour of the route it is working */
+  oneFleet?: boolean;
+  /** scale of penalties and running cost, for small vehicles that carry few passengers */
+  penScale?: number;
+  /** train length and number of cars drawn, where not the default */
+  trainLen?: number;
+  cars?: number;
+  /** name of the place a train heads for from a station, where "city / outer end" does not describe it */
+  toward?: (st: string, serve: Line, d: 0 | 1) => string;
+  /** vehicles of other routes that share the track and cannot be controlled */
+  npc?: { code: string; from: string; to: string; every: number }[];
   /** depot exit a train bound for the outer end of its line leaves by (default: the outer one) */
   outExit?: (line: Line) => 'E' | 'W';
   title: string;
@@ -481,7 +500,7 @@ export interface NetInfo {
   ends: (serve: Line, heading: number) => string[];
   exitGoal: (exit: 'E' | 'W', line: Line) => string;
   /** depot exit that leads towards a station */
-  exitFor: (st: Station) => 'E' | 'W';
+  exitFor: (st: Station, d?: 0 | 1) => 'E' | 'W';
   /** which platform crowd a train working a line picks up at a station */
   pool: (st: string, serve: Line) => Line;
   zone: (st: string) => 'city' | 'home' | 'flat';
@@ -528,7 +547,7 @@ export interface Net {
   stubs: Record<'E' | 'W', [string, string, string]>;
 }
 
-export const NETS: Record<NetId, Net> = { tcl: build(), eal: buildEAL(), tkl: buildTKL() };
+export const NETS: Record<NetId, Net> = { tcl: build(), eal: buildEAL(), tkl: buildTKL(), lrt: buildLRT() };
 /** The network in play. Importers see the current one (live binding). */
 export let NET: Net = NETS.tcl;
 export function useNet(id: NetId) {

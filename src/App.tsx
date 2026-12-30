@@ -37,9 +37,10 @@ const NETS: { id: NetId; name: string }[] = [
   { id: 'tcl', name: '機場快綫＋東涌綫' },
   { id: 'eal', name: '東鐵綫' },
   { id: 'tkl', name: '將軍澳綫' },
+  { id: 'lrt', name: '輕鐵 614P／615P' },
 ];
 /** level ids are a letter for the line followed by the level number */
-const PREFIX: Record<NetId, string> = { tcl: 'l', eal: 'e', tkl: 'k' };
+const PREFIX: Record<NetId, string> = { tcl: 'l', eal: 'e', tkl: 'k', lrt: 'r' };
 
 const unlocked = (lv: LevelDef, sv: Save): boolean => {
   if (sv.free) return true;

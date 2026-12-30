@@ -10,7 +10,8 @@ export interface Trav {
   d: 1 | -1;
 }
 
-export type Mission = 'service' | 'rescue' | 'turnback' | 'depot' | 'clear';
+/** 'npc': a vehicle of another route sharing the track; it runs by itself and cannot be controlled */
+export type Mission = 'service' | 'rescue' | 'turnback' | 'depot' | 'clear' | 'npc';
 export type TState = 'run' | 'dwell' | 'clearing' | 'cleared' | 'pause' | 'parked';
 
 export interface Car {
@@ -115,6 +116,8 @@ export interface LevelDef {
   depot: { A: number; T: number };
   posA?: string[];
   posT?: string[];
+  /** how busy the other routes sharing the track are (1 = normal, 0 = none) */
+  npc?: number;
   /** a spare train of this line starts the shift stabled in the Tsing Yi centre siding */
   parked?: Line;
   feat: Feat;
@@ -189,9 +192,10 @@ export const RUN_COST = 0.15;
 /** Comfortable limit of one platform (one line, one direction), in simulation units. */
 export const platCap = (st: Station, line: Line) => NET.info.line[line].platCap * (st.term ? 2 : 1) * (st.big || 1);
 const dirOf = (heading: number): Dir => (heading > 0 ? 1 : 0);
-const CARS = 4;
-const CAR_LEN = 0.11;
 const CAR_GAP = 0.02;
+/** length of a train and how many cars it is drawn with, on the network in play */
+const trainLen = () => NET.info.trainLen ?? TRAIN_LEN;
+const carCount = () => NET.info.cars ?? 4;
 
 export class Sim {
   level: LevelDef;
@@ -277,6 +281,8 @@ export class Sim {
   private surges: { st: string; line: Line; dir: Dir; rate: number; until: number }[] = [];
   private pending: { dt: DepotTrain; exit: 'E' | 'W'; mission: Mission; st: string | null; dir: Dir; keep: boolean; serve: Line }[] = [];
   private nextId = 1;
+  /** seconds until each flow of other routes' vehicles sends its next one */
+  private npcT: number[] = [];
   private seq = { A: 101, T: 201 };
   private alertId = 1;
   private overAlertAt: Record<string, number> = {};
@@ -517,7 +523,7 @@ export class Sim {
         name = name.slice(0, -1);
       }
       const e = NET.E(name);
-      const tr = this.mkTrain(line, this.newCode(line), [{ e, d }], e.term ? TRAIN_LEN + 0.05 : e.len - 0.04);
+      const tr = this.mkTrain(line, this.newCode(line), [{ e, d }], e.term ? trainLen() + 0.05 : e.len - 0.04);
       if (e.term) tr.served = e;
       tr.load = Math.round(NET.info.line[line].cap * (0.15 + this.rand() * 0.2));
       this.planService(tr);
@@ -537,7 +543,7 @@ export class Sim {
       blockedT: 0, reason: '', tokens: new Set(), blocks: new Set(), ptsDone: new Set(), throatDone: false, altDone: null,
       cars: [], x: 0, y: 0, hx: 0, hy: 0, ha: 0, gone: false, misrouted: false,
     };
-    for (let i = 0; i < CARS; i++) tr.cars.push({ x: 0, y: 0, a: 0 });
+    for (let i = 0; i < carCount(); i++) tr.cars.push({ x: 0, y: 0, a: 0 });
     this.tail(tr);
     for (let i = tr.ti; i <= tr.ri; i++) {
       for (const b of route[i].e.blocks) {
@@ -636,6 +642,13 @@ export class Sim {
       }
     }
     tr.mission = 'service';
+    if (NET.info.loop) {
+      // circular working: run on to the next station where the route number changes
+      const turn = NET.info.loop;
+      const p = this.plan(cur, (e) => e !== cur.e && !!e.station && turn.includes(e.station.id), { line: tr.serve, ignoreClosed: true });
+      if (p) this.setRoute(tr, p);
+      return;
+    }
     for (const g of this.serviceGoals(tr, hd)) {
       const p = this.plan(cur, (e) => e.term && e.station!.id === g, { line: tr.serve, ignoreClosed: true });
       if (p) {
@@ -731,7 +744,7 @@ export class Sim {
   // ------------------------------------------------------------ geometry
 
   private tail(tr: Train) {
-    let rem = TRAIN_LEN;
+    let rem = trainLen();
     let i = tr.ri;
     let s = tr.hs;
     for (;;) {
@@ -766,6 +779,8 @@ export class Sim {
   private pose(tr: Train) {
     const a = { x: 0, y: 0 };
     const b = { x: 0, y: 0 };
+    const CARS = tr.cars.length;
+    const CAR_LEN = (trainLen() + CAR_GAP) / CARS - CAR_GAP;
     for (let k = 0; k < CARS; k++) {
       const f = k * (CAR_LEN + CAR_GAP);
       this.back(tr, f, a);
@@ -780,7 +795,7 @@ export class Sim {
         tr.ha = c.a;
       }
     }
-    this.back(tr, TRAIN_LEN / 2, a);
+    this.back(tr, trainLen() / 2, a);
     tr.x = a.x;
     tr.y = a.y;
   }
@@ -1290,7 +1305,7 @@ export class Sim {
     const lastTrip = tr.turn && tr.oneTrip && e !== tr.rescueEdge;
     // a train about to turn back in the siding takes nobody further than this stop
     const endOfRun = tr.mission === 'turnback' && !tr.turn && this.remainingStops(tr) <= 1;
-    const canBoard = !tr.empty && tr.mission !== 'depot' && !endOfRun && tr.alarm !== 1 && !lastTrip && !slow;
+    const canBoard = !tr.empty && tr.mission !== 'depot' && tr.mission !== 'npc' && !endOfRun && tr.alarm !== 1 && !lastTrip && !slow;
     // passengers only board a train going their way; at a terminus that is the way back out
     const hd = this.heading(tr);
     const bd: Dir = dirOf(tr.turn ? -hd : hd);
@@ -1324,6 +1339,20 @@ export class Sim {
 
   private arrive(tr: Train) {
     const e = tr.route[tr.ri].e;
+    if (tr.mission === 'npc') {
+      // off the shared section: gone
+      tr.gone = true;
+      this.freeAll(tr);
+      return;
+    }
+    if (NET.info.loop && tr.mission === 'service' && e.station && NET.info.loop.includes(e.station.id)) {
+      // end of this route: everyone off, then the same vehicle carries on round as the other route
+      this.beginDwell(tr, e, false);
+      tr.serve = tr.serve === 'A' ? 'T' : 'A';
+      tr.oneTrip = false;
+      this.planService(tr);
+      return;
+    }
     if (e.depot) {
       this.enterDepot(tr);
       return;
@@ -1467,6 +1496,7 @@ export class Sim {
 
   /** Valid drop zones when the player drags a running train. */
   trainZones(tr: Train): Zone[] {
+    if (tr.mission === 'npc') return [];
     const z: Zone[] = [];
     if (tr.gone) return z;
     if (tr.state === 'parked') {
@@ -1598,7 +1628,7 @@ export class Sim {
       });
     }
     for (const zn of this.stationTargets(dt.line, (st, d, serve, keep) =>
-      this.dispatch(dt, NET.info.exitFor(st), 'rescue', st.id, d, keep, serve),
+      this.dispatch(dt, NET.info.exitFor(st, d), 'rescue', st.id, d, keep, serve),
     )) z.push(zn);
     return z;
   }
@@ -1619,20 +1649,23 @@ export class Sim {
     for (const st of NET.stations) {
       if (this.suspended.has(st.id)) continue;
       const own = NET.info.line[line].order.includes(st.id);
-      const serve: Line = own ? line : line === 'A' ? 'T' : 'A';
-      if (!NET.info.line[serve].order.includes(st.id)) continue;
-      const bk = NET.info.pool(st.id, serve);
-      if (st.rate[bk] <= 0) continue;
-      for (const d of [0, 1] as const) {
-        if (d === 0 ? st.up[bk] <= 0 : st.up[bk] >= 1) continue;
-        if (this.isSuspended(st.id, serve, d)) continue;
-        const relief = this.pressureDir(st.id, serve, d) >= 0.45;
-        const to = d === 0 ? NET.info.city : NET.info.away(serve, st.id);
-        const p = this.sidePos(st.id, d);
-        z.push({
-          kind: 'rescue', x: p.x, y: p.y, label: `${relief ? '救場' : own ? '直達' : '代行'}往${to}`, minor: !relief, st: st.id, dir: d,
-          exec: () => go(st, d, serve, !relief),
-        });
+      // one fleet: any vehicle works whichever route calls at the station
+      const serves: Line[] = NET.info.oneFleet ? ['A', 'T'] : [own ? line : line === 'A' ? 'T' : 'A'];
+      for (const serve of serves) {
+        if (!NET.info.line[serve].order.includes(st.id)) continue;
+        const bk = NET.info.pool(st.id, serve);
+        if (st.rate[bk] <= 0) continue;
+        for (const d of [0, 1] as const) {
+          if (d === 0 ? st.up[bk] <= 0 : st.up[bk] >= 1) continue;
+          if (this.isSuspended(st.id, serve, d)) continue;
+          const relief = this.pressureDir(st.id, serve, d) >= 0.45;
+          const to = NET.info.toward ? NET.info.toward(st.id, serve, d) : d === 0 ? NET.info.city : NET.info.away(serve, st.id);
+          const p = this.sidePos(st.id, d);
+          z.push({
+            kind: 'rescue', x: p.x, y: p.y, label: `${relief ? '救場' : own || NET.info.oneFleet ? '直達' : '代行'}往${to}`, minor: !relief, st: st.id, dir: d,
+            exec: () => go(st, d, serve, !relief),
+          });
+        }
       }
     }
     return z;
@@ -1683,7 +1716,10 @@ export class Sim {
       else {
         // straight to that terminus, or by way of a place to turn round if it lies behind
         const goal = p.st || NET.info.exitGoal(p.exit, p.dt.line);
-        route = this.routeVia(start, (e) => e.term && e.station!.id === goal, { line: p.dt.line, ignoreClosed: true });
+        const turn = NET.info.loop;
+        route = turn
+          ? this.plan(start, (e) => !!e.station && turn.includes(e.station.id), { line: p.serve, ignoreClosed: true })
+          : this.routeVia(start, (e) => e.term && e.station!.id === goal, { line: p.dt.line, ignoreClosed: true });
       }
       this.pending.splice(k, 1);
       if (!route) {
@@ -1708,6 +1744,37 @@ export class Sim {
       }
       stub.occ.push({ train: tr, lo: 0, hi: stub.len });
       return;
+    }
+  }
+
+  /**
+   * Vehicles of other routes: each flow enters the shared track from a stub at intervals, calls at
+   * every stop on the way and leaves by another stub. They take up track and platform time like
+   * any train, but carry none of the passengers the player is responsible for.
+   */
+  private spawnNpc(dt: number) {
+    const flows = NET.info.npc!;
+    const mul = this.level.npc ?? 1;
+    if (mul <= 0) return;
+    for (let i = 0; i < flows.length; i++) {
+      const f = flows[i];
+      if (this.npcT[i] === undefined) this.npcT[i] = (f.every / mul) * (0.15 + 0.85 * this.rand());
+      this.npcT[i] -= dt;
+      if (this.npcT[i] > 0) continue;
+      const stub = NET.E(f.from);
+      const next = stub.to.edges.find((x) => x !== stub && x.from === stub.to);
+      // wait for the way in to be clear
+      if (stub.occ.length || (next && next.occ.length) || stub.to.token) continue;
+      const goal = NET.E(f.to);
+      const start: Trav = { e: stub, d: 1 };
+      const route = this.plan(start, (e) => e === goal, { line: 'T', ignoreClosed: true, express: true });
+      this.npcT[i] = (f.every / mul) * (0.8 + 0.4 * this.rand());
+      if (!route) continue;
+      const tr = this.mkTrain('T', f.code, [start], stub.len - 0.03);
+      tr.mission = 'npc';
+      tr.load = 0;
+      this.setRoute(tr, route);
+      stub.occ.push({ train: tr, lo: 0, hi: stub.len });
     }
   }
 
@@ -1770,7 +1837,7 @@ export class Sim {
   /** trains out on the line (everything except spares stabled in the depot or a siding) */
   get running(): number {
     let n = 0;
-    for (const tr of this.trains) if (tr.state !== 'parked') n++;
+    for (const tr of this.trains) if (tr.state !== 'parked' && tr.mission !== 'npc') n++;
     return n;
   }
 
@@ -1833,6 +1900,8 @@ export class Sim {
   }
 
   step(dt: number) {
+    // small vehicles carry few passengers: penalties and running cost are scaled to match
+    const PS = NET.info.penScale ?? 1;
     if (this.done) return;
     this.t += dt;
     while (this.events.length && this.events[0].t <= this.t) this.events.shift()!.fn();
@@ -1867,7 +1936,7 @@ export class Sim {
           const ov = c[d] > cap && !this.isSuspended(s.id, ln, d);
           this.over[s.id][ln][d] = ov;
           if (!ov) continue;
-          this.pen.over += 3 * dt;
+          this.pen.over += 3 * PS * dt;
           const k = s.id + ln + d;
           if (!this.overAlertAt[k] || this.t - this.overAlertAt[k] > 30) {
             this.overAlertAt[k] = this.t;
@@ -1882,6 +1951,7 @@ export class Sim {
     if (this.trains.some((t) => t.gone)) this.trains = this.trains.filter((t) => !t.gone);
     this.rebuildOcc();
     if (this.pending.length) this.spawnPending();
+    if (NET.info.npc) this.spawnNpc(dt);
     for (const tr of this.trains) this.pose(tr);
 
     this.stepDRL(dt);
@@ -1898,11 +1968,12 @@ export class Sim {
     const prio = this.level.prio ?? 0.5;
     for (const tr of this.trains) {
       if (tr.blockedT > 1.2) this.pen.prio += prio * dt;
-      if (tr.alarm === 1 && tr.state === 'dwell') this.pen.incident += 1.5 * dt;
-      if (tr.fault === 1 && tr.mission !== 'clear') this.pen.incident += 1.2 * dt;
+      if (tr.alarm === 1 && tr.state === 'dwell') this.pen.incident += 1.5 * PS * dt;
+      if (tr.fault === 1 && tr.mission !== 'clear') this.pen.incident += 1.2 * PS * dt;
     }
     // every train out on the line costs money to run, whether or not it is carrying anyone
-    this.pen.cost += this.running * RUN_COST * dt;
+    // a vehicle costs much the same to run whatever its size, so the cost is scaled less
+    this.pen.cost += this.running * RUN_COST * Math.min(1, PS * 2.2) * dt;
     this.penalty = this.pen.over + this.pen.prio + this.pen.incident + this.pen.misroute + this.pen.cost;
     this.feel(dt);
     while (this.incoming.length && this.incoming[0].at <= this.t) this.incoming.shift();

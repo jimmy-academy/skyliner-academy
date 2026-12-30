@@ -125,6 +125,21 @@ export function bot(s: Sim) {
     }
   }
 
+  // too many vehicles out for the demand: take the emptiest one off (Light Rail)
+  if (NET.info.oneFleet && s.feat.withdraw !== false && s.trains.filter((t) => t.mission === 'service').length > 12 && s.t - (lastRescue.off || -99) > 10) {
+    const quiet = !NET.stations.some((st) => (['A', 'T'] as const).some((ln) => st.rate[ln] > 0 && s.pressure(st.id, ln).p > 0.6));
+    if (quiet) {
+      const c = s.trains
+        .filter((t) => t.mission === 'service' && !t.fault && !t.alarm)
+        .sort((a, b) => a.load - b.load)[0];
+      const z = c ? s.trainZones(c).find((q) => q.kind === 'depot' && q.label === '清客回廠') : null;
+      if (z) {
+        lastRescue.off = s.t;
+        z.exec();
+      }
+    }
+  }
+
   // depot
   for (const d of s.depot.slice()) {
     const z = s.depotZones(d);
@@ -148,8 +163,8 @@ export function bot(s: Sim) {
     }
     const disp = z.filter((q) => q.kind === 'dispatch');
     if (disp.length && s.feat.dispatch && s.t - lastDispatch > 9) {
-      const run = s.trains.filter((t) => t.line === d.line && t.mission === 'service').length;
-      const want = NET.id === 'eal' ? (d.line === 'A' ? 5 : 9) : NET.id === 'tkl' ? (d.line === 'A' ? 2 : 6) : d.line === 'A' ? 5 : 7;
+      const run = s.trains.filter((t) => (NET.info.oneFleet || t.line === d.line) && t.mission === 'service').length;
+      const want = NET.id === 'eal' ? (d.line === 'A' ? 5 : 9) : NET.id === 'tkl' ? (d.line === 'A' ? 2 : 6) : NET.id === 'lrt' ? 9 : d.line === 'A' ? 5 : 7;
       // only when that line's platforms are actually filling up: every train out costs money
       const need = NET.stations.some((st) => NET.info.line[d.line].order.includes(st.id) && s.pressure(st.id, d.line).p > 0.3);
       if (run < want && (need || run < 2)) {

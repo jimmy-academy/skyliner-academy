@@ -525,6 +525,11 @@ h1 {
   box-shadow: 0 0 8px #53b7e8;
 }
 
+.dot.r {
+  background: #e0b028;
+  box-shadow: 0 0 8px #e0b028;
+}
+
 .dot.k {
   background: #a35fcf;
   box-shadow: 0 0 8px #a35fcf;

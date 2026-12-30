@@ -224,8 +224,10 @@ export class Game {
     // room for the HUD pill (and, on East Rail, the alert under it) and for the mood chip
     const pt = this.pad.t + (NET.id === 'tcl' ? 72 : 112);
     const pb = this.pad.b + (NET.id === 'tcl' ? 54 : 78);
-    const pl = this.pad.l + 22;
-    const pr = this.pad.r + 22;
+    // the Light Rail loop carries its stop names on the outside, both sides
+    const wide = NET.id === 'lrt' ? 46 : 0;
+    const pl = this.pad.l + 22 + wide;
+    const pr = this.pad.r + 22 + wide;
     const z = Math.min((W - pl - pr) / (u1 - u0), (H - pt - pb) / (v1 - v0));
     const uc = (u0 + u1) / 2 - (pl + (W - pl - pr) / 2 - W / 2) / z;
     const vc = (v0 + v1) / 2 - (pt + (H - pt - pb) / 2 - H / 2) / z;
