@@ -20,12 +20,55 @@ const depotHint = (s: Sim, line: 'A' | 'T' | null, to: { x: number; y: number })
 };
 
 
+type DayWave = [st: string, line: 'A' | 'T', dir: 0 | 1, amount: number, text: string];
+
+/**
+ * All-day mode: one shift from the first train to the last. Demand follows the clock, so the
+ * fleet has to grow for the two peaks and shrink in between and at night: every train left
+ * out when it is not needed costs money, every one missing when it is leaves platforms full.
+ */
+const allDay = (
+  net: NonNullable<LevelDef['net']>, id: string, depotName: string,
+  run: { A: number; T: number }, depot: { A: number; T: number },
+  am: DayWave[], pm: DayWave[], stars: [number, number, number], npc?: number,
+): LevelDef => {
+  const dur = 1200;
+  const clock: [number, number] = [5.5, 25];
+  const at = (h: number) => ((h - clock[0]) / (clock[1] - clock[0])) * dur;
+  return {
+    id, net, num: 20, special: 'day', title: '全日模式',
+    brief: `由頭班車到尾班車。早上由${depotName}出車，繁忙時間加車，非繁忙時間和深夜把列車拖回車廠慳成本。`,
+    dur, run, depot, feat: { dispatch: true, rescue: '*', turnback: true }, prio: 0, npc,
+    demand: () => 1.0, clock,
+    stars,
+    script: (s) => {
+      s.at(1.5, () => s.alert('頭班車：把列車由車廠拖到正綫'));
+      s.at(at(6.9), () => s.alert('早上繁忙時間將至：加車', 'warn'));
+      s.at(at(9.75), () => s.alert('繁忙時間過咗：把多餘列車拖回車廠慳成本', 'good'));
+      s.at(at(16.75), () => s.alert('傍晚繁忙時間將至：加車', 'warn'));
+      s.at(at(20), () => s.alert('繁忙時間過咗：可以收車', 'good'));
+      s.at(at(23), () => s.alert('深夜：逐步收車，留少量列車行尾班', 'info'));
+      every(s, at(7.1), at(9.4), 34, (i) => {
+        const w = am[i % am.length];
+        s.wave(w[0], w[1], w[2], w[3], 24, 36, w[4]);
+      });
+      every(s, at(17.1), at(19.6), 34, (i) => {
+        const w = pm[i % pm.length];
+        s.wave(w[0], w[1], w[2], w[3], 24, 36, w[4]);
+      });
+      // the odd failure through the day
+      for (const h of [8.2, 12.6, 15.4, 18.3, 21.5]) s.at(at(h), () => s.faultRandom(null));
+      for (const h of [7.6, 10.8, 14.2, 17.7, 19.2, 22.4]) s.at(at(h), () => s.alarmRandom());
+    },
+  };
+};
+
 export const LEVELS: LevelDef[] = [
   {
     id: 'l1', num: 1, title: '晨早出廠', brief: '把列車由小蠔灣車廠拖到正綫，開出頭班車。',
     dur: 480, run: { A: 0, T: 0 }, depot: { A: 5, T: 7 }, feat: { dispatch: true },
     demand: () => 1.0, clock: [6, 9],
-    stars: [4750, 6200, 7450],
+    stars: [4800, 6250, 7500],
     script: (s) => {
       s.at(1.5, () => s.alert('把列車由車廠拖到正綫出車'));
       s.at(330, () => s.alert('迪士尼開園在即：大批乘客往欣澳轉車'));
@@ -36,7 +79,7 @@ export const LEVELS: LevelDef[] = [
     id: 'l2', num: 2, title: '中途掉頭', brief: '月台人潮湧現時，把剛駛過的列車拖回後面的車站：它會在下一站清客、掉頭，空車直去接人。',
     dur: 480, run: { A: 5, T: 7 }, depot: { A: 1, T: 2 }, parked: 'T', feat: {}, prio: 0,
     demand: () => 1.25, clock: [11, 14],
-    stars: [41000, 42800, 44300],
+    stars: [41100, 42950, 44550],
     script: (s) => {
       s.at(1.5, () => s.alert('把行駛中的列車拖回後面的車站：掉頭直去'));
       const waves: [string, 0 | 1, string][] = [
@@ -65,7 +108,7 @@ export const LEVELS: LevelDef[] = [
     id: 'l3', num: 3, title: '空車救場', brief: '早上繁忙時間，東涌、青衣月台往香港人潮湧現，把車廠的空車直接拖去救場。',
     dur: 480, run: { A: 5, T: 6 }, depot: { A: 2, T: 4 }, parked: 'T', feat: { rescue: ['TUC', 'TSY'] }, prio: 0,
     demand: () => 1.0, clock: [7, 10],
-    stars: [31150, 39000, 45750],
+    stars: [31400, 39200, 45850],
     script: (s) => {
       s.at(1.5, () => s.alert('把空車由車廠拖到迫爆的車站救場'));
       // as in the real morning peak: extra trains for the city start from Tung Chung and Tsing Yi
@@ -85,21 +128,21 @@ export const LEVELS: LevelDef[] = [
     id: 'l4', num: 4, title: '壞車清客回廠', brief: '把故障列車拖到下一站清客，再拖回車廠，然後出車補位。',
     dur: 540, run: { A: 5, T: 7 }, depot: { A: 2, T: 2 }, parked: 'T', feat: { dispatch: true }, prio: 0,
     demand: () => 1.15, clock: [9, 12],
-    stars: [19500, 25450, 30550],
+    stars: [19400, 25300, 30350],
     script: (s) => every(s, 20, 490, 62, (i) => s.faultRandom(i % 3 === 1 ? 'A' : 'T')),
   },
   {
     id: 'l5', num: 5, title: '月台幕門故障', brief: '奧運、南昌幕門故障，點擊派人搶修，再用空車疏導。',
     dur: 540, run: { A: 5, T: 7 }, depot: { A: 1, T: 3 }, parked: 'T', feat: { rescue: '*' }, prio: 0,
     demand: () => 1.3, clock: [13, 16],
-    stars: [26350, 34400, 41250],
+    stars: [26450, 34550, 41450],
     script: (s) => every(s, 18, 500, 48, (i) => s.psdFault(i % 2 ? 'NAC' : 'OLY')),
   },
   {
     id: 'l6', num: 6, title: '乘客緊急掣', brief: '列車上有人按緊急掣，點擊列車派員處理，別讓後面塞車。',
     dur: 540, run: { A: 5, T: 7 }, depot: { A: 1, T: 3 }, parked: 'T', feat: { rescue: '*' }, prio: 0,
     demand: () => 1.0, clock: [16.5, 19.5],
-    stars: [27900, 36400, 43700],
+    stars: [27950, 36450, 43700],
     script: (s) => every(s, 15, 510, 30, () => s.alarmRandom()),
   },
   {
@@ -120,7 +163,7 @@ export const LEVELS: LevelDef[] = [
     id: 'l8', num: 8, title: '博覽館散場潮', brief: '演唱會完場，把空車直接拖到博覽館站接走人潮；迪士尼煙花完場，欣澳亦會迫爆。',
     dur: 540, run: { A: 5, T: 6 }, depot: { A: 5, T: 2 }, parked: 'T', feat: { rescue: ['AWE', 'SUN'] }, prio: 0,
     demand: () => 1.25, clock: [21, 24],
-    stars: [32750, 34550, 36050],
+    stars: [31200, 34750, 37850],
     script: (s) => {
       s.at(2, () => s.alert('博覽館演唱會即將散場，預備空車'));
       every(s, 14, 490, 46, (i) => s.wave('AWE', 'A', 0, 110 + (i % 3) * 30, 22, 20, '博覽館散場人潮即將湧到月台'));
@@ -133,7 +176,7 @@ export const LEVELS: LevelDef[] = [
     dur: 540, run: { A: 4, T: 6 }, depot: { A: 1, T: 1 },
     feat: { signals: ['TSY_T', 'TSY_A', 'SUN_UP', 'SUN_A'], turnback: true, withdraw: true }, prio: 0.3,
     demand: () => 1.0, clock: [9.5, 12.5],
-    stars: [14100, 18350, 22050],
+    stars: [14100, 18400, 22050],
     script: (s) => {
       s.setClosed('bridgeDN', true);
       s.at(1.5, () => s.alert('青馬大橋下行綫封閉：拖列車到對面路軌', 'warn'));
@@ -148,7 +191,7 @@ export const LEVELS: LevelDef[] = [
     dur: 600, run: { A: 5, T: 7 }, depot: { A: 3, T: 3 },
     feat: { dispatch: true, rescue: '*', turnback: true, withdraw: true }, prio: 0,
     demand: () => 1.15, clock: [17, 20],
-    stars: [34500, 44950, 53950],
+    stars: [34900, 45500, 54600],
     script: (s) => {
       s.at(1.5, () => s.alert('繁忙時間開始，全綫戒備'));
       every(s, 40, 560, 105, (i) => s.faultRandom(i % 2 ? 'A' : 'T'));
@@ -166,7 +209,7 @@ export const LEVELS: LevelDef[] = [
     dur: 540, run: { A: 4, T: 6 }, depot: { A: 1, T: 2 },
     feat: { signals: ['LAK_T', 'TSYW_UP', 'TSY_T'], turnback: true, dispatch: true }, prio: 0.3,
     demand: () => 1.0, clock: [10, 13],
-    stars: [17950, 23400, 28100],
+    stars: [18000, 23450, 28150],
     script: (s) => {
       s.setClosed('lakDN', true);
       s.at(1.5, () => s.alert('青衣道岔損毀：荔景至青衣下行綫封閉', 'warn'));
@@ -179,7 +222,7 @@ export const LEVELS: LevelDef[] = [
     posT: ['HOK_dp', 'TD_KOW', 'TD_NAC', 'TD_LAK', 'TU_LAK', 'TU_NAC', 'TU_OLY', 'TU_KOW'],
     feat: { turnback: true, depotLocked: true }, prio: 0,
     demand: () => 1.1, clock: [19.5, 22.5],
-    stars: [20900, 27300, 32750],
+    stars: [20700, 27000, 32400],
     script: (s) => {
       s.setClosed('bridgeDN', true);
       s.setClosed('bridgeUP', true);
@@ -203,7 +246,7 @@ export const LEVELS: LevelDef[] = [
     id: 'smis', num: 13, special: 'misroute', title: '東涌綫誤入機鐵軌', brief: '2007／2015／2023：人手扳道岔。點擊分岔口，確保每列車行啱軌，零誤入。',
     dur: 420, run: { A: 5, T: 7 }, depot: { A: 1, T: 1 }, feat: { points: true }, prio: 0,
     demand: () => 0.9, clock: [7.5, 10.5],
-    stars: [20450, 26700, 32000],
+    stars: [20500, 26750, 32100],
     script: (s) => s.at(1.5, () => s.alert('點分岔口扳道：青色往機場，橙色往東涌', 'warn')),
   },
   // ------------------------------------------------------------ East Rail Line
@@ -211,7 +254,7 @@ export const LEVELS: LevelDef[] = [
     id: 'e1', net: 'eal', num: 1, title: '晨早出廠', brief: '把列車由何東樓車廠拖到正綫，開出東鐵綫頭班車。羅湖、落馬洲兩個方向都要有車。',
     dur: 480, run: { A: 0, T: 0 }, depot: { A: 4, T: 6 }, feat: { dispatch: true }, prio: 0,
     demand: () => 1.0, clock: [5.5, 8.5],
-    stars: [24600, 32100, 38550],
+    stars: [28200, 36800, 44150],
     script: (s) => {
       s.at(1.5, () => s.alert('把列車由何東樓車廠拖到正綫出車'));
     },
@@ -221,7 +264,7 @@ export const LEVELS: LevelDef[] = [
     id: 'e2', net: 'eal', num: 2, title: '口岸人潮', brief: '假期晚上，羅湖、落馬洲入境人潮一浪接一浪。把車廠的空車直接拖去口岸接人。',
     dur: 480, run: { A: 3, T: 6 }, depot: { A: 4, T: 6 }, feat: { rescue: ['LOW', 'LMC'] }, prio: 0,
     demand: () => 0.9, clock: [18, 21],
-    stars: [74350, 79850, 84550],
+    stars: [75300, 82900, 89400],
     script: (s) => {
       s.at(1.5, () => s.alert('把空車由車廠拖到羅湖或落馬洲接人'));
       every(s, 12, 430, 40, (i) => {
@@ -240,7 +283,7 @@ export const LEVELS: LevelDef[] = [
     id: 'e3', net: 'eal', num: 3, title: '賽馬日', brief: '沙田馬場散場。點擊沙田北面及大學南面的道岔，安排列車「經馬場」或「經火炭」，兩邊月台都不能迫爆。',
     dur: 480, run: { A: 4, T: 7 }, depot: { A: 1, T: 2 }, feat: { race: true, points: ['P_RACN', 'P_RACS'] }, prio: 0,
     demand: () => 0.9, clock: [16.5, 19.5],
-    stars: [81300, 92500, 102150],
+    stars: [81500, 93300, 103350],
     script: (s) => {
       s.at(1.5, () => s.alert('賽馬日：點擊道岔，安排列車經馬場或經火炭'));
       every(s, 14, 430, 48, (i) => {
@@ -253,14 +296,14 @@ export const LEVELS: LevelDef[] = [
     id: 'e4', net: 'eal', num: 4, title: '壞車清客回廠', brief: '把故障列車拖到下一站清客，再拖回何東樓車廠，然後出車補位。',
     dur: 540, run: { A: 5, T: 9 }, depot: { A: 2, T: 3 }, parked: 'T', feat: { dispatch: true }, prio: 0,
     demand: () => 1.0, clock: [9, 12],
-    stars: [52300, 68250, 81850],
+    stars: [52300, 68200, 81850],
     script: (s) => every(s, 20, 490, 60, (i) => s.faultRandom(i % 3 === 1 ? 'A' : 'T')),
   },
   {
     id: 'e5', net: 'eal', num: 5, title: '過海繁忙時間', brief: '早上往金鐘方向最迫：大圍（屯馬綫轉車）、九龍塘（觀塘綫轉車）、沙田月台人潮湧現，用空車救場或把列車拖回去接人。',
     dur: 540, run: { A: 4, T: 7 }, depot: { A: 3, T: 5 }, parked: 'T', feat: { rescue: ['TAW', 'KOT', 'SHT'] }, prio: 0,
     demand: () => 0.95, clock: [7.25, 10.25],
-    stars: [110850, 127100, 141050],
+    stars: [111300, 128650, 143500],
     script: (s) => {
       s.at(1.5, () => s.alert('過海繁忙時間：留意大圍、九龍塘、沙田往金鐘月台'));
       every(s, 14, 480, 46, (i) => {
@@ -275,7 +318,7 @@ export const LEVELS: LevelDef[] = [
     id: 'e6', net: 'eal', num: 6, title: '乘客緊急掣', brief: '列車上有人按緊急掣，點擊列車派員處理。沙田站有兩組月台，後面的列車會自動改用另一個月台。',
     dur: 540, run: { A: 5, T: 9 }, depot: { A: 2, T: 3 }, parked: 'T', feat: { rescue: '*' }, prio: 0,
     demand: () => 0.95, clock: [16.5, 19.5],
-    stars: [64150, 83700, 100400],
+    stars: [63550, 82850, 99450],
     script: (s) => {
       every(s, 15, 510, 30, () => s.alarmRandom());
       every(s, 90, 480, 150, () => s.faultRandom('T'));
@@ -285,7 +328,7 @@ export const LEVELS: LevelDef[] = [
     id: 'e7', net: 'eal', num: 7, title: '北上高峰・大埔墟折返', brief: '周末早上大批乘客北上過關。把列車改往較迫的口岸，並用「大埔墟折返」「旺角東折返」加密市區班次。',
     dur: 540, run: { A: 3, T: 7 }, depot: { A: 3, T: 5 }, feat: { turnback: true, rescue: '*', dispatch: true }, prio: 0,
     demand: () => 0.95, clock: [8.5, 11.5],
-    stars: [103300, 111850, 119150],
+    stars: [104200, 114900, 124100],
     script: (s) => {
       s.at(1.5, () => s.alert('北上高峰：把列車拖到羅湖或落馬洲可改變目的地'));
       every(s, 14, 480, 40, (i) => {
@@ -302,7 +345,7 @@ export const LEVELS: LevelDef[] = [
     dur: 600, run: { A: 5, T: 9 }, depot: { A: 3, T: 4 }, parked: 'T',
     feat: { dispatch: true, race: true, points: ['P_RACN', 'P_RACS'], rescue: '*', turnback: true }, prio: 0,
     demand: () => 0.95, clock: [17, 20],
-    stars: [82400, 107500, 129000],
+    stars: [77450, 101000, 121200],
     script: (s) => {
       s.at(1.5, () => s.alert('賽馬日繁忙時間：留意馬場、口岸及故障列車'));
       every(s, 16, 560, 58, (i) => {
@@ -323,7 +366,7 @@ export const LEVELS: LevelDef[] = [
     posT: ['DN_TAW', 'DN_FOT', 'DN_UNI', 'DN_TWO', 'DN_SHS', 'LOW_ap-', 'UP_SHS', 'UP_TWO', 'UP_TAP', 'UP_FOT', 'UP_SHT', 'UP_KOT'],
     feat: { turnback: true, rescue: '*' }, prio: 0,
     demand: () => 1.0, clock: [8.5, 11.5],
-    stars: [57700, 75300, 90350],
+    stars: [57500, 75000, 90000],
     script: (s) => {
       s.setClosed('huhDN', true);
       s.setClosed('huhUP', true);
@@ -341,7 +384,7 @@ export const LEVELS: LevelDef[] = [
     brief: '2022 年 5 月 15 日東鐵綫過海段通車，大批市民到金鐘、會展、紅磡試搭。用空車救場，保持全綫暢順。',
     dur: 540, run: { A: 4, T: 6 }, depot: { A: 4, T: 5 }, parked: 'T', feat: { rescue: '*', dispatch: true }, prio: 0,
     demand: () => 0.9, clock: [10, 13],
-    stars: [79850, 90000, 98650],
+    stars: [80000, 90400, 99300],
     script: (s) => {
       s.at(1.5, () => s.alert('過海段通車日：金鐘、會展、紅磡人潮湧現'));
       every(s, 12, 500, 38, (i) => {
@@ -488,4 +531,25 @@ export const LEVELS: LevelDef[] = [
       every(s, 30, 520, 70, () => s.alarmRandom());
     },
   },
+  // ------------------------------------------------------------ all-day mode, one per network
+  allDay('tcl', 'lday', '小蠔灣車廠', { A: 2, T: 3 }, { A: 5, T: 7 },
+    [['TUC', 'T', 0, 480, '東涌站：返工人潮將至'], ['TSY', 'T', 0, 440, '青衣站：返工人潮將至'], ['NAC', 'T', 0, 380, '南昌站：返工人潮將至'],
+      ['AIR', 'A', 0, 130, '機場站：早機抵港人潮將至']],
+    [['HOK', 'T', 1, 560, '香港站：放工人潮將至'], ['KOW', 'T', 1, 420, '九龍站：放工人潮將至'], ['HOK', 'A', 1, 140, '香港站：晚機旅客將至'],
+      ['NAC', 'T', 1, 380, '南昌站：放工人潮將至']], [46600, 60750, 72900]),
+  allDay('eal', 'eday', '何東樓車廠', { A: 2, T: 4 }, { A: 4, T: 8 },
+    [['SHS', 'T', 0, 520, '上水站：返工人潮將至'], ['TAP', 'T', 0, 520, '大埔墟站：返工人潮將至'], ['TAW', 'T', 0, 560, '大圍站：屯馬綫轉車人潮將至'],
+      ['SHT', 'T', 0, 520, '沙田站：返工人潮將至'], ['KOT', 'T', 1, 480, '九龍塘站：北上人潮將至']],
+    [['ADM', 'T', 1, 640, '金鐘站：放工人潮將至'], ['KOT', 'T', 1, 520, '九龍塘站：放工人潮將至'], ['LOW', 'T', 0, 520, '羅湖口岸：入境人潮將至'],
+      ['HUH', 'T', 1, 480, '紅磡站：放工人潮將至'], ['LMC', 'A', 0, 360, '落馬洲口岸：入境人潮將至']], [106200, 138500, 166200]),
+  allDay('tkl', 'kday', '將軍澳車廠', { A: 1, T: 2 }, { A: 3, T: 6 },
+    [['POA', 'T', 0, 420, '寶琳站：返工人潮將至'], ['TKO', 'T', 0, 460, '將軍澳站：返工人潮將至'], ['LHP', 'A', 0, 320, '康城站：返工人潮將至'],
+      ['TIK', 'T', 0, 480, '調景嶺站：轉車人潮將至']],
+    [['NOP', 'T', 1, 560, '北角站：放工人潮將至'], ['YAT', 'T', 1, 460, '油塘站：放工人潮將至'], ['QUB', 'T', 1, 440, '鰂魚涌站：放工人潮將至'],
+      ['TIK', 'T', 1, 460, '調景嶺站：轉車人潮將至']], [62500, 81500, 97800]),
+  allDay('lrt', 'rday', '輕鐵車廠', { A: 2, T: 2 }, { A: 0, T: 12 },
+    [['LEK', 'T', 0, 60, '良景站：返工返學人潮將至'], ['KIS', 'T', 0, 55, '建生站：返工返學人潮將至'], ['SAH', 'A', 1, 55, '新墟站：往兆康人潮將至'],
+      ['BUT', 'T', 0, 55, '蝴蝶站：返工人潮將至'], ['TOC', 'A', 1, 65, '市中心站：往兆康人潮將至']],
+    [['SIH', 'T', 1, 85, '兆康站：放工人潮（615P）將至'], ['SIH', 'A', 0, 85, '兆康站：放工人潮（614P）將至'], ['TOC', 'A', 0, 60, '市中心站：放工人潮將至'],
+      ['FEP', 'T', 0, 55, '屯門碼頭站：人潮將至']], [30150, 39300, 47200], 1),
 ];

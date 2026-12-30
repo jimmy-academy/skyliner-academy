@@ -245,13 +245,21 @@ export function kit(
   };
 
   /** Two-platform terminus with a scissors crossover in the throat. */
-  const terminus = (st: string, cl: string, c: number, sign: 1 | -1, arrOff: number, depOff: number, kind: Kind, extraOff?: number) => {
+  const terminus = (
+    st: string, cl: string, c: number, sign: 1 | -1, arrOff: number, depOff: number, kind: Kind, extraOff?: number, single = false,
+  ) => {
     const co = c - sign * 0.85;
     const ci = c - sign * PLk;
     const cbuf = c + sign * (PLk + 0.02);
     const Bu = `${st}_u`, Bd = `${st}_d`, Bt = `${st}_t`;
     seg(`${st}_at`, cl, arrOff, co, ci, { kind, blocks: [Bu] });
     seg(`${st}_ap`, cl, arrOff, ci, cbuf, { kind, blocks: [Bu], station: st, term: true, bidir: true });
+    if (single) {
+      // one platform only: a train comes in, turns round and leaves over the crossover to the
+      // other track; the next one waits outside until it has gone
+      conn(`${st}_x2`, cl, arrOff, ci, depOff, co, { blocks: [Bu] });
+      return;
+    }
     seg(`${st}_dp`, cl, depOff, cbuf, ci, { kind, blocks: [Bd], station: st, term: true, bidir: true });
     seg(`${st}_dt`, cl, depOff, ci, co, { kind, blocks: [Bt] });
     conn(`${st}_x1`, cl, arrOff, co, depOff, ci, { blocks: [Bt, Bd] });

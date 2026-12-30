@@ -126,8 +126,13 @@ export function bot(s: Sim) {
   }
 
   // too many vehicles out for the demand: take the emptiest one off (Light Rail)
-  if (NET.info.oneFleet && s.feat.withdraw !== false && s.trains.filter((t) => t.mission === 'service').length > 12 && s.t - (lastRescue.off || -99) > 10) {
-    const quiet = !NET.stations.some((st) => (['A', 'T'] as const).some((ln) => st.rate[ln] > 0 && s.pressure(st.id, ln).p > 0.6));
+  const dayMode = s.level.special === 'day';
+  const inService = s.trains.filter((t) => t.mission === 'service' && t.state !== 'parked').length;
+  // all day: keep a small fleet when nothing is waiting anywhere, and nearly none after midnight
+  const full = NET.id === 'eal' ? 14 : NET.id === 'lrt' ? 15 : NET.id === 'tkl' ? 8 : 12;
+  const floor = dayMode ? Math.max(3, Math.round(full * Math.max(0.35, Math.min(1, s.tod().vol)))) : 12;
+  if ((NET.info.oneFleet || dayMode) && s.feat.withdraw !== false && inService > floor && s.t - (lastRescue.off || -99) > (dayMode ? 7 : 10)) {
+    const quiet = !NET.stations.some((st) => (['A', 'T'] as const).some((ln) => st.rate[ln] > 0 && s.pressure(st.id, ln).p > (dayMode ? 0.45 : 0.6)));
     if (quiet) {
       const c = s.trains
         .filter((t) => t.mission === 'service' && !t.fault && !t.alarm)
@@ -167,7 +172,9 @@ export function bot(s: Sim) {
       const want = NET.id === 'eal' ? (d.line === 'A' ? 5 : 9) : NET.id === 'tkl' ? (d.line === 'A' ? 2 : 6) : NET.id === 'lrt' ? 9 : d.line === 'A' ? 5 : 7;
       // only when that line's platforms are actually filling up: every train out costs money
       const need = NET.stations.some((st) => NET.info.line[d.line].order.includes(st.id) && s.pressure(st.id, d.line).p > 0.3);
-      if (run < want && (need || run < 2)) {
+      // all day: the whole fleet is there to be used when platforms fill up
+      const room = dayMode ? inService < full : run < want;
+      if (room && (need || run < 2)) {
         lastDispatch = s.t;
         disp[Math.floor(s.t / 9) % 2].exec();
       }

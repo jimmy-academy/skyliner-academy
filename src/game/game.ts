@@ -65,7 +65,7 @@ export class Game {
   paused = false;
   onHud: (h: Hud) => void = () => {};
   onDone: (s: Sim) => void = () => {};
-  private ui: UI = { drag: null, interacting: false, time: 0, demo: true, top: 70 };
+  private ui: UI = { drag: null, interacting: false, time: 0, demo: true, top: 70, info: null };
   private canvas: HTMLCanvasElement;
   private raf = 0;
   private last = 0;
@@ -424,7 +424,19 @@ export class Game {
       const d = Math.hypot(p.x - x, p.y - y);
       if (d < 34 && (!best || d < best.d)) best = { d, exec: t.exec };
     }
-    if (best) best.exec();
+    if (best) {
+      best.exec();
+      return;
+    }
+    // otherwise: a tap on a train shows who is on board and how they are doing
+    let near: { d: number; id: number } | null = null;
+    for (const tr of this.sim.trains) {
+      const p = this.r.w2s(tr.x, tr.y);
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d < 30 && (!near || d < near.d)) near = { d, id: tr.id };
+    }
+    this.ui.info = near ? { id: near.id, until: this.ui.time + 7 } : null;
+    if (near) audio.play('pick');
   }
 
   private wheel(e: WheelEvent) {
@@ -506,6 +518,8 @@ export class Game {
       }
     }
     if (best !== d.hot) {
+      // show the way the train would take, including where it turns round
+      if (best && !best.route && best.preview) best.route = best.preview();
       d.hot = best;
       if (best) audio.play('pick');
     }
@@ -575,6 +589,7 @@ export class Game {
 
     this.applyTheme();
     this.ui.time += dt;
+    if (this.ui.info && this.ui.time > this.ui.info.until) this.ui.info = null;
     this.ui.top = this.pad.t + 62;
     this.ui.interacting =
       !!this.camT || (this.pointers.size > 0 && !this.ui.drag) || Math.abs(this.vel.x) > 4 || Math.abs(this.vel.y) > 4 || now - this.wheelAt < 160;

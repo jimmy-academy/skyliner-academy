@@ -82,6 +82,18 @@ An empty train running non-stop (a relief train, a train you dragged to another 
 to the depot) may use the Airport Express tracks, so it overtakes trains standing in the Tung Chung Line
 platforms between Kowloon and Tsing Yi and at Sunny Bay.
 
+## All-day mode, and more ways to direct trains
+
+- **All-day mode** (`全日模式`, open from the start on every network): one shift from 05:30 to 01:00 in twenty
+  minutes. Demand follows the clock, so the fleet has to grow for the two peaks and shrink in between and at night.
+- **Tap a train** to see how many passengers are on board, how full it is, and how they are doing (how long it has
+  been standing, an alarm, a fault).
+- **A train running empty can be re-ordered at once**, including one on its way back to the depot: drag it to any
+  station. If the station lies behind, it stops at the next platform and turns there.
+- While you hover a station with a running train, the dotted line shows the whole way it would take, including where
+  it turns: the crossover behind the next station, a turnback siding, or the terminus, whichever is quickest.
+- The Disneyland Resort Line has two shuttles passing at a loop half-way, and AsiaWorld-Expo has a single platform.
+
 ## East Rail Line
 
 The level sheet has a second line: the East Rail Line from Admiralty to Lo Wu, with the Lok Ma Chau spur.

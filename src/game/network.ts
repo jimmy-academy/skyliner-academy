@@ -185,7 +185,8 @@ function build(): Net {
   // ---------------------------------------------------------- Airport branch
   run('BD', 'B', U, [0, bA - PL, bA + PL, bW - 0.85], 'A');
   run('BU', 'B', -U, [bW - 0.85, bA + PL, bA - PL, 0.4, 0], 'A');
-  terminus('AWE', 'B', bW, 1, U, -U, 'A');
+  // AsiaWorld-Expo has a single platform
+  terminus('AWE', 'B', bW, 1, U, -U, 'A', undefined, true);
 
   // ---------------------------------------------------------- finishing
   // Single-line working sections (direction-exclusive).

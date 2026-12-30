@@ -5,7 +5,7 @@
 import { NET, Edge, U, Line } from './network';
 import { RUNWAYS, TERMINALS, ROAD_BRIDGES, TCL_MAP, MapDef, ll } from './mapdata';
 import { Pt, clamp } from './geom';
-import { Sim, Train, Zone, PAX, DRL_CAP, platCap, Trav, DepotTrain } from './sim';
+import { Sim, Train, Zone, PAX, DRL_CAP, DRL_LOOP, DRL_GAUGE, platCap, Trav, DepotTrain } from './sim';
 
 export interface Cam {
   cx: number;
@@ -33,6 +33,8 @@ export interface UI {
   demo: boolean;
   /** screen y just below the top bar, for messages that must stay clear of it */
   top: number;
+  /** the train whose details are shown (tapped by the player), and until when */
+  info: { id: number; until: number } | null;
 }
 
 const FONT = '"PingFang HK","PingFang TC","Noto Sans TC","Microsoft JhengHei","Heiti TC","WenQuanYi Zen Hei",system-ui,sans-serif';
@@ -830,11 +832,33 @@ export class Renderer {
       ctx.strokeStyle = `rgba(${TH.rail[e.kind]},${dim ? 0.72 : 1})`;
       ctx.stroke();
     }
-    // Disneyland Resort Line
-    if (!NET.drl) return;
+    // Disneyland Resort Line: single track with a passing loop half-way
+    if (NET.drl) {
+      const L = NET.drl;
+      const mid = (L.sun + L.dis) / 2;
+      const side = (sg: number) => {
+        const out: Pt[] = [];
+        for (let c = mid - DRL_LOOP; c <= mid + DRL_LOOP + 1e-6; c += 0.03) {
+          const w = Math.max(0, 1 - Math.abs(c - mid) / DRL_LOOP);
+          out.push(L.poly.off(c, sg * DRL_GAUGE * w * w * (3 - 2 * w)));
+        }
+        return out;
+      };
+      const part = (c0: number, c1: number) => {
+        const out: Pt[] = [];
+        for (let c = c0; c < c1; c += 0.03) out.push(L.poly.at(c));
+        out.push(L.poly.at(c1));
+        return out;
+      };
+      const drlPath = () => {
+        ctx.beginPath();
+        trace(ctx, part(0, mid - DRL_LOOP));
+        trace(ctx, part(mid + DRL_LOOP, L.poly.len));
+        trace(ctx, side(1));
+        trace(ctx, side(-1));
+      };
     ctx.globalCompositeOperation = TH.blend;
-    ctx.beginPath();
-    trace(ctx, NET.drl.poly.pts);
+    drlPath();
     ctx.lineWidth = 9 * ws * px;
     ctx.strokeStyle = `rgba(${TH.drl},0.1)`;
     ctx.stroke();
@@ -845,6 +869,7 @@ export class Renderer {
     ctx.lineWidth = 1.6 * ws * px;
     ctx.strokeStyle = `rgba(${TH.drl},1)`;
     ctx.stroke();
+    }
     // buffer stops
     ctx.lineCap = 'butt';
     for (const e of NET.edges) {
@@ -1048,6 +1073,7 @@ export class Renderer {
     this.drawDRL(sim, t, pulse, ui);
     this.drawSignals(sim, t);
     for (const tr of sim.trains) this.drawTrain(sim, tr, t, pulse, ui);
+    if (ui.info && !ui.drag) this.drawInfo(sim, ui.info.id);
 
     // ---- floating score ticks
     ctx.textAlign = 'center';
@@ -1457,13 +1483,15 @@ export class Renderer {
     ctx.globalCompositeOperation = TH.blend;
     ctx.globalAlpha = 0.55;
     const gs = Math.max(cw * 4, cl * 1.7);
-    for (const car of D.cars) {
-      const p = this.w2s(car.x, car.y);
-      ctx.drawImage(this.glow.P, p.x - gs / 2, p.y - gs / 2, gs, gs);
+    for (const S of D.units) {
+      for (const car of S.cars) {
+        const p = this.w2s(car.x, car.y);
+        ctx.drawImage(this.glow.P, p.x - gs / 2, p.y - gs / 2, gs, gs);
+      }
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    for (const car of D.cars) {
+    for (const S of D.units) for (const car of S.cars) {
       const p = this.w2s(car.x, car.y);
       ctx.save();
       ctx.translate(p.x, p.y);
@@ -1475,12 +1503,74 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(4,10,20,0.7)';
       ctx.stroke();
       rr(ctx, -cl / 2 + cl * 0.14, -cw * 0.19, cl * 0.72, cw * 0.38, cw * 0.19);
-      ctx.globalAlpha = 0.3 + 0.7 * clamp(D.load / DRL_CAP, 0, 1);
+      ctx.globalAlpha = 0.3 + 0.7 * clamp(S.load / DRL_CAP, 0, 1);
       ctx.fillStyle = '#ffe3f0';
       ctx.fill();
       ctx.globalAlpha = 1;
       ctx.restore();
     }
+  }
+
+  /** Details of the train the player tapped: who is on board, how full it is and how they feel. */
+  private drawInfo(sim: Sim, id: number) {
+    const tr = sim.trains.find((q) => q.id === id);
+    if (!tr) return;
+    const ctx = this.ctx;
+    const npc = tr.mission === 'npc';
+    const info = NET.info;
+    const pct = Math.round((tr.load / tr.cap) * 100);
+    const name = npc ? `${tr.code}（其他路綫，不能控制）` : `${info.line[tr.serve].tag || tr.code}　${info.line[tr.serve].name}`;
+    const crowd = pct >= 95 ? '迫爆' : pct >= 80 ? '好迫' : pct >= 50 ? '幾多人' : pct > 0 ? '舒適' : '冇乘客';
+    const feel = tr.alarm === 1 ? '有人按緊急掣，全車等緊'
+      : tr.fault === 1 ? '列車故障，乘客不安'
+      : tr.held > 25 ? `停咗 ${Math.round(tr.held)} 秒，乘客好悶`
+      : tr.held > 8 ? `停咗 ${Math.round(tr.held)} 秒，乘客開始悶`
+      : tr.mission === 'depot' ? '不載客回廠'
+      : tr.mission === 'clear' ? '下一站全部落車'
+      : tr.empty ? '空車行駛'
+      : pct >= 95 ? '太迫，有人上唔到車'
+      : '行車暢順';
+    const lines = npc ? [name] : [name, `乘客 ${(Math.round(tr.load) * PAX).toLocaleString()}／${(tr.cap * PAX).toLocaleString()}（${pct}%）${crowd}`, feel];
+    const p = this.w2s(tr.x, tr.y);
+    if (p.x < -20 || p.x > this.W + 20 || p.y < 60 || p.y > this.H + 20) return; // scrolled out of view
+    ctx.font = `700 12.5px ${FONT}`;
+    let w = 0;
+    lines.forEach((ln, i) => {
+      ctx.font = `${i === 0 ? 700 : 500} ${i === 0 ? 12.5 : 11.5}px ${FONT}`;
+      w = Math.max(w, ctx.measureText(ln).width);
+    });
+    w += 22;
+    const h = 14 + lines.length * 16;
+    let x = clamp(p.x - w / 2, 8, this.W - w - 8);
+    let y = p.y - h - 26;
+    if (y < 96) y = p.y + 26;
+    rr(ctx, x, y, w, h, 10);
+    ctx.fillStyle = TH.day ? 'rgba(255,255,255,0.96)' : 'rgba(8,16,30,0.92)';
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = pct >= 95 || tr.held > 25 || tr.alarm === 1 || tr.fault === 1 ? `rgba(${TH.bad},0.9)` : `rgba(${TH.ui},0.3)`;
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    lines.forEach((ln, i) => {
+      ctx.font = `${i === 0 ? 700 : 500} ${i === 0 ? 12.5 : 11.5}px ${FONT}`;
+      ctx.fillStyle = i === 0 ? TH.ink : i === 2 && (tr.held > 8 || tr.alarm === 1 || tr.fault === 1) ? TH.warn : TH.day ? 'rgba(20,33,58,0.8)' : 'rgba(214,226,245,0.85)';
+      ctx.fillText(ln, x + 11, y + 15 + i * 16);
+    });
+    // load bar under the first line of figures
+    if (!npc) {
+      const bw = w - 22;
+      ctx.fillStyle = TH.gaugeBg;
+      ctx.fillRect(x + 11, y + h - 5, bw, 2);
+      ctx.fillStyle = pct >= 95 ? `rgb(${TH.bad})` : pct >= 80 ? TH.warn : TH.ink;
+      ctx.fillRect(x + 11, y + h - 5, (bw * Math.min(100, pct)) / 100, 2);
+    }
+    // ring round the train it belongs to
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 17, 0, Math.PI * 2);
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = `rgba(${TH.ui},0.8)`;
+    ctx.stroke();
   }
 
   private drawSignals(sim: Sim, t: number) {

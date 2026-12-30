@@ -65,6 +65,8 @@ export interface Train {
   ptsDone: Set<string>;
   throatDone: boolean;
   altDone: Edge | null;
+  /** seconds it has been standing still outside a station stop */
+  held: number;
   cars: Car[];
   x: number;
   y: number;
@@ -142,6 +144,8 @@ export interface Zone {
   /** station and direction this zone refers to, where relevant */
   st?: string;
   dir?: Dir;
+  /** works out the route for the preview, when the player hovers this target */
+  preview?: () => Trav[] | null;
 }
 
 export interface TapTarget {
@@ -187,6 +191,9 @@ export const PAX = 10;
 export type Dir = 0 | 1;
 /** A Disneyland Resort Line shuttle carries about 1,000. */
 export const DRL_CAP = 100;
+/** Passing loop on the Disneyland Resort Line: half-length along the track, and half the gap between its two tracks. */
+export const DRL_LOOP = 0.5;
+export const DRL_GAUGE = 0.07;
 /** Cost of keeping one train out on the line, in simulation units (×10 passengers) per second. */
 export const RUN_COST = 0.15;
 /** Comfortable limit of one platform (one line, one direction), in simulation units. */
@@ -232,7 +239,7 @@ export class Sim {
    * How demand looks at this hour: overall volume, how much busier the residential ends or
    * the city end are, the lean towards or away from Hong Kong, and the Disneyland flows.
    */
-  private tod() {
+  tod() {
     const h = this.hour;
     const pts: [number, number][] = [
       [0, 0.4], [1, 0.25], [5, 0.25], [6, 0.5], [7, 1.0], [8, 1.3], [9, 1.15], [10, 0.85], [12, 0.8], [13, 0.9],
@@ -261,8 +268,12 @@ export class Sim {
   disneyAM = false;
   /** Disneyland Resort Line: one automatic shuttle between Sunny Bay and Disneyland Resort. */
   drl = {
-    c: NET.drl ? NET.drl.sun : 0, dir: 1 as 1 | -1, v: 0, dwell: 4, load: 0, waitSun: 0, waitDis: 0,
-    cars: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, a: 0 })),
+    waitSun: 0, waitDis: 0,
+    /** two shuttles work the single track at once, passing at the loop half-way, as in service */
+    units: [0, 1].map((i) => ({
+      c: 0, dir: (i ? -1 : 1) as 1 | -1, v: 0, dwell: 4, load: 0,
+      cars: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, a: 0 })),
+    })),
     surges: [] as { rate: number; until: number }[],
     incoming: [] as { at: number; lead: number }[],
   };
@@ -290,7 +301,10 @@ export class Sim {
 
   constructor(level: LevelDef) {
     useNet(level.net || 'tcl');
-    this.drl.c = NET.drl ? NET.drl.sun : 0;
+    if (NET.drl) {
+      this.drl.units[0].c = NET.drl.sun;
+      this.drl.units[1].c = NET.drl.dis;
+    }
     this.level = level;
     this.dur = level.dur;
     this.feat = level.feat;
@@ -378,46 +392,53 @@ export class Sim {
       if (this.t >= D.surges[i].until) D.surges.splice(i, 1);
     }
     while (D.incoming.length && D.incoming[0].at <= this.t) D.incoming.shift();
-    if (D.dwell > 0) {
-      D.dwell -= dt;
-      D.v = 0;
-    } else {
-      const target = D.dir > 0 ? L.dis : L.sun;
-      const dist = Math.abs(target - D.c);
-      D.v = Math.max(0.02, Math.min(0.26, Math.sqrt(2 * 0.08 * dist), D.v + 0.06 * dt));
-      if (dist <= D.v * dt + 0.003) {
-        D.c = target;
-        D.v = 0;
-        D.dwell = 5;
-        if (D.dir > 0) {
-          // arrived at Disneyland Resort
-          this.delivered += D.load;
-          if (D.load >= 8) {
-            const p = L.poly.at(L.dis);
-            this.fx.push({ x: p.x, y: p.y, text: `+${Math.round(D.load) * PAX}`, color: '#ff9cc8', t: 0 });
-          }
-          D.load = Math.min(D.waitDis, DRL_CAP);
-          D.waitDis -= D.load;
-        } else {
-          // arrived at Sunny Bay: everyone changes to the Tung Chung Line, mostly for the city
-          const c = this.crowd[L.at].T;
-          c[0] += D.load * 0.8;
-          c[1] += D.load * 0.2;
-          D.load = Math.min(D.waitSun, DRL_CAP);
-          D.waitSun -= D.load;
-        }
-        D.dir = -D.dir as 1 | -1;
-      } else D.c += Math.sign(target - D.c) * D.v * dt;
-    }
+    const mid = (L.sun + L.dis) / 2;
     const a = { x: 0, y: 0 };
     const b = { x: 0, y: 0 };
-    for (let k = 0; k < 4; k++) {
-      const c0 = D.c + (k - 2) * 0.082 + 0.006;
-      L.poly.at(c0, a);
-      L.poly.at(c0 + 0.07, b);
-      D.cars[k].x = (a.x + b.x) / 2;
-      D.cars[k].y = (a.y + b.y) / 2;
-      D.cars[k].a = Math.atan2(b.y - a.y, b.x - a.x);
+    for (const S of D.units) {
+      if (S.dwell > 0) {
+        S.dwell -= dt;
+        S.v = 0;
+      } else {
+        const target = S.dir > 0 ? L.dis : L.sun;
+        const dist = Math.abs(target - S.c);
+        S.v = Math.max(0.02, Math.min(0.26, Math.sqrt(2 * 0.08 * dist), S.v + 0.06 * dt));
+        if (dist <= S.v * dt + 0.003) {
+          S.c = target;
+          S.v = 0;
+          S.dwell = 5;
+          if (S.dir > 0) {
+            // arrived at Disneyland Resort
+            this.delivered += S.load;
+            if (S.load >= 8) {
+              const p = L.poly.at(L.dis);
+              this.fx.push({ x: p.x, y: p.y, text: `+${Math.round(S.load) * PAX}`, color: '#ff9cc8', t: 0 });
+            }
+            S.load = Math.min(D.waitDis, DRL_CAP);
+            D.waitDis -= S.load;
+          } else {
+            // arrived at Sunny Bay: everyone changes to the Tung Chung Line, mostly for the city
+            const c = this.crowd[L.at].T;
+            c[0] += S.load * 0.8;
+            c[1] += S.load * 0.2;
+            S.load = Math.min(D.waitSun, DRL_CAP);
+            D.waitSun -= S.load;
+          }
+          S.dir = -S.dir as 1 | -1;
+        } else S.c += Math.sign(target - S.c) * S.v * dt;
+      }
+      // keep left through the passing loop half-way along
+      const w = Math.max(0, 1 - Math.abs(S.c - mid) / DRL_LOOP);
+      const lat = S.dir * DRL_GAUGE * w * w * (3 - 2 * w);
+      for (let k = 0; k < 4; k++) {
+        const c0 = S.c + (k - 2) * 0.082 + 0.006;
+        const p0 = L.poly.off(c0, lat);
+        const p1 = L.poly.off(c0 + 0.07, lat);
+        a.x = p0.x; a.y = p0.y; b.x = p1.x; b.y = p1.y;
+        S.cars[k].x = (a.x + b.x) / 2;
+        S.cars[k].y = (a.y + b.y) / 2;
+        S.cars[k].a = Math.atan2(b.y - a.y, b.x - a.x);
+      }
     }
   }
 
@@ -540,7 +561,7 @@ export class Sim {
       v: 0, load: 0, cap: NET.info.line[line].cap, mission: 'service', state: 'run', empty: false, goalSt: null, goalDir: 0, thenSt: null, keep: false,
       autoDepot: false, oneTrip: false, rescueEdge: null, shortWork: false, wrong: false, served: null,
       dwellEdge: null, dwellT: 0, turn: false, pauseT: 0, clearT: 0, fault: 0, alarm: 0, alarmT: 0,
-      blockedT: 0, reason: '', tokens: new Set(), blocks: new Set(), ptsDone: new Set(), throatDone: false, altDone: null,
+      blockedT: 0, reason: '', tokens: new Set(), blocks: new Set(), ptsDone: new Set(), throatDone: false, altDone: null, held: 0,
       cars: [], x: 0, y: 0, hx: 0, hy: 0, ha: 0, gone: false, misrouted: false,
     };
     for (let i = 0; i < carCount(); i++) tr.cars.push({ x: 0, y: 0, a: 0 });
@@ -663,12 +684,21 @@ export class Sim {
    * reversing point (turnback siding or terminus) gives the shortest trip overall.
    */
   private routeVia(cur: Trav, goal: (e: Edge) => boolean, o: PlanOpts): Trav[] | null {
+    const legs = this.routeLegs(cur, goal, o);
+    return legs ? legs[0] : null;
+  }
+
+  /**
+   * The way to a goal: [first leg, second leg]. The second leg is null when the goal can be
+   * reached without turning round; otherwise the first leg ends at whichever turnback siding
+   * or terminus gives the shortest trip overall, and the second runs back from there.
+   */
+  private routeLegs(cur: Trav, goal: (e: Edge) => boolean, o: PlanOpts): [Trav[], Trav[] | null] | null {
     const direct = this.plan(cur, goal, o);
-    if (direct) return direct;
-    let best: Trav[] | null = null;
+    if (direct) return [direct, null];
+    let best: [Trav[], Trav[]] | null = null;
     let bl = Infinity;
     const len = (p: Trav[]) => p.reduce((a, q) => a + q.e.len, 0);
-    // a spare train stabled in the siding leaves no room to reverse there
     // every place a train can reverse: each turnback siding that is free, and each terminus
     const via: ((e: Edge) => boolean)[] = [];
     for (const e of NET.edges) {
@@ -684,10 +714,31 @@ export class Sim {
       const tot = len(p1) + len(p2);
       if (tot < bl) {
         bl = tot;
-        best = p1;
+        best = [p1, p2];
       }
     }
     return best;
+  }
+
+  /**
+   * For the drag preview: the whole way a train would take to a station once it has reached
+   * route position `upto` — over the crossover behind that platform, by a siding or by a terminus.
+   */
+  previewTo(tr: Train, upto: number, st: string, dir: Dir, serve: Line): Trav[] | null {
+    if (upto < tr.ri || upto >= tr.route.length) return null;
+    const head = tr.route.slice(tr.ri, upto + 1);
+    const at = tr.route[upto];
+    const goal = this.platformGoal(st, dir, serve);
+    const o: PlanOpts = { line: serve, ignoreClosed: true, express: true };
+    const len = (p: Trav[]) => p.reduce((a, q) => a + q.e.len, 0);
+    if (at.e.turn || at.e.term || at.e.siding) {
+      const back = this.plan({ e: at.e, d: -at.d as 1 | -1 }, goal, o);
+      const fwd = this.plan(at, goal, o);
+      if (back && (!fwd || len(back) < len(fwd))) return [...head, ...back.slice(1)];
+    }
+    const legs = this.routeLegs(at, goal, o);
+    if (!legs) return null;
+    return [...head, ...legs[0].slice(1), ...(legs[1] ? legs[1].slice(1) : [])];
   }
 
   /** Platform of a station that serves passengers travelling in `dir`. */
@@ -1156,6 +1207,8 @@ export class Sim {
     if (held && tr.serve === 'A' && NET.info.link.has(e) && tr.mission === 'service') tr.blockedT += dt;
     else tr.blockedT = Math.max(0, tr.blockedT - dt * 2);
 
+    if (tr.v < 0.02 && tr.state === 'run') tr.held += dt;
+    else if (tr.v > 0.08) tr.held = 0;
     if (tr.v < 0.03 && lim.d < 0.012) {
       tr.v = 0;
       if (lim.reason === 'station' && lim.edge === e) this.beginDwell(tr, e, false);
@@ -1485,9 +1538,9 @@ export class Sim {
   /** Why a train offers no drop targets right now (shown when the player tries to drag it). */
   whyNot(tr: Train): string {
     if (tr.alarm) return `${tr.code}：先點擊處理緊急掣`;
-    if (tr.mission === 'depot') return `${tr.code} 正回廠，唔可以改派`;
+    if (tr.mission === 'depot') return tr.fault ? `${tr.code} 故障車正回廠` : `${tr.code} 已駛入車廠範圍`;
     if (tr.mission === 'clear') return `${tr.code} 正前往下一站清客`;
-    if (tr.mission === 'rescue' || tr.empty) return `${tr.code} 空車行駛中，到站後先可以改派`;
+    if (tr.mission === 'rescue' || tr.empty) return `${tr.code} 空車行駛中`;
     if (tr.mission === 'turnback') return `${tr.code} 正在折返`;
     const busy = this.trains.filter((q) => (q.mission === 'clear' && q.thenSt) || (q.mission === 'rescue' && q.keep)).length;
     if (busy >= 3) return '已有三列車掉頭中，等一列完成先';
@@ -1513,6 +1566,50 @@ export class Sim {
         this.sfx.push('chime');
         this.hintDone++;
       });
+    }
+    // A train running empty — back to the depot, or on its way somewhere — can be given new
+    // orders at once: drop it on any station and it goes there instead.
+    if ((tr.mission === 'depot' || tr.mission === 'rescue') && !tr.fault && !tr.alarm && tr.state === 'run') {
+      const here = this.cur(tr).e;
+      if (here.kind === 'D' || here.depot) return z; // already on the depot lead
+      const zs = this.stationTargets(tr.line, (st, d, serve, keep) => {
+        if (tr.gone || this.cur(tr).e.kind === 'D') return;
+        tr.autoDepot = false;
+        tr.oneTrip = false;
+        tr.thenSt = null;
+        tr.serve = serve;
+        tr.empty = true;
+        const direct = this.plan(this.cur(tr), this.platformGoal(st.id, d, serve), { line: serve, ignoreClosed: true, express: true });
+        const np = this.nextPlatforms(tr)[0];
+        if (direct || !np) {
+          tr.mission = 'rescue';
+          tr.goalSt = st.id;
+          tr.goalDir = d;
+          tr.keep = keep;
+          this.planRescue(tr);
+        } else {
+          // the station lies behind: stop at the next platform, turn round there and run back
+          tr.mission = 'depot'; // (so the stop order below is accepted)
+          this.orderClear(tr, np.e, false);
+          tr.thenSt = st.id;
+          tr.goalDir = d;
+        }
+        this.sfx.push('chime');
+        this.hintDone++;
+      });
+      for (const q of zs) {
+        q.preview = () => {
+          const direct = this.plan(this.cur(tr), this.platformGoal(q.st!, q.dir!), { line: tr.serve, ignoreClosed: true, express: true });
+          if (direct) return direct;
+          const np = this.nextPlatforms(tr)[0];
+          return np ? this.previewTo(tr, np.i, q.st!, q.dir!, tr.serve) : null;
+        };
+        z.push(q);
+      }
+      if (tr.mission === 'rescue') {
+        z.push({ kind: 'depot', x: NET.depotPos.x, y: NET.depotPos.y, label: '改為回廠', exec: () => this.sendDepot(tr) });
+      }
+      return z;
     }
     if (tr.fault === 1 && tr.mission !== 'clear') {
       for (const np of this.nextPlatforms(tr)) {
@@ -1548,6 +1645,7 @@ export class Sim {
           const st = NET.st(order[k]);
           z.push({
             kind: 'reverse', x: st.x, y: st.y, label: behind ? '掉頭直去' : '飛站直去', minor: true, st: st.id, dir,
+            preview: () => this.previewTo(tr, np.i, st.id, dir, tr.serve),
             exec: () => {
               this.orderClear(tr, np.e, false);
               if (tr.mission === 'clear') {

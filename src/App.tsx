@@ -43,7 +43,7 @@ const NETS: { id: NetId; name: string }[] = [
 const PREFIX: Record<NetId, string> = { tcl: 'l', eal: 'e', tkl: 'k', lrt: 'r' };
 
 const unlocked = (lv: LevelDef, sv: Save): boolean => {
-  if (sv.free) return true;
+  if (sv.free || lv.special === 'day') return true; // all-day mode is open from the start
   const pre = PREFIX[netOf(lv)];
   if (lv.special) return (sv.stars[`${pre}5`] || 0) >= 1;
   if (lv.num === 1) return true;
@@ -220,7 +220,7 @@ export default function App() {
           <div className="hud">
             <div className="pill">
               <button className="lv" onClick={openMenu} aria-label="選擇關卡">
-                {level.special ? '特' : `${PREFIX[netOf(level)].toUpperCase()}${level.num}`}
+                {level.special === 'day' ? '全日' : level.special ? '特' : `${PREFIX[netOf(level)].toUpperCase()}${level.num}`}
               </button>
               <div className="goal" aria-label="載客目標">
                 <div className="track">
@@ -332,7 +332,7 @@ export default function App() {
                 const open = unlocked(l, save);
                 return (
                   <button key={l.id} disabled={!open} className={`sp${sel === l.id ? ' sel' : ''}${open ? '' : ' lock'}`} onClick={() => setSel(l.id)}>
-                    <b>{l.special === 'misroute' ? '誤入' : l.special}</b>
+                    <b>{l.special === 'misroute' ? '誤入' : l.special === 'day' ? '全日模式' : l.special}</b>
                     <span className="stars">
                       {[1, 2, 3].map((n) => (
                         <Star key={n} on={(save.stars[l.id] || 0) >= n} size={9} />
