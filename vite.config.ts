@@ -39,5 +39,5 @@ function offline(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [react(), offline()],
-  build: { target: 'es2020', chunkSizeWarningLimit: 900 },
+  build: { target: 'es2020', chunkSizeWarningLimit: 900, rollupOptions: { input: { main: 'index.html', atc: 'atc/index.html' } } },
 });

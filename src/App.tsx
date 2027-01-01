@@ -370,6 +370,7 @@ export default function App() {
               </button>
             </div>
             {offline && <p className="offline">✓ 已儲存到裝置，無網絡亦可遊玩</p>}
+            <a className="other" href="./atc/">赤鱲角空管 ›</a>
           </div>
         </div>
       )}

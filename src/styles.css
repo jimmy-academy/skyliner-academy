@@ -669,6 +669,16 @@ h2 {
   color: rgba(160, 226, 190, 0.78);
 }
 
+.other {
+  display: block;
+  margin: 10px 0 0;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mute);
+  text-decoration: none;
+}
+
 .actions {
   margin-top: 14px;
   display: flex;

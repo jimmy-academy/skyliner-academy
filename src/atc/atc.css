@@ -1,0 +1,33 @@
+/* Additions to the shared shell for the airport game. */
+.mood {
+  left: calc(var(--sal) + 10px);
+  max-width: calc(100% - 84px - var(--sal) - var(--sar));
+}
+
+.lines .dot.a { background: #63e6ee; box-shadow: 0 0 8px #63e6ee; }
+.lines .dot.g { background: #ffb45e; box-shadow: 0 0 8px #ffb45e; }
+
+.fit.wind {
+  bottom: calc(var(--sab) + 124px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.fit.wind svg { transition: transform 0.6s; }
+
+.fit.wind.turn {
+  color: #06101e;
+  background: #ffc247;
+  animation: turn 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes turn {
+  to { box-shadow: 0 0 0 9px rgba(255, 194, 71, 0.28); transform: scale(1.08); }
+}
+

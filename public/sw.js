@@ -32,6 +32,9 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   if (req.mode === 'navigate') {
+    // two games share this worker: the railway at the root, air traffic control under atc/
+    const atc = new URL(req.url).pathname.startsWith(new URL('./atc/', self.registration.scope).pathname);
+    const page = atc ? './atc/index.html' : './';
     // a newer page if the network answers within three seconds; the stored one otherwise
     e.respondWith(
       new Promise((resolve) => {
@@ -39,7 +42,7 @@ self.addEventListener('fetch', (e) => {
         const fallback = () => {
           if (done) return;
           done = true;
-          resolve(stored('./').then((r) => r || stored('index.html')).then((r) => r || fetch(req)));
+          resolve(stored(page).then((r) => r || stored(atc ? './atc/' : 'index.html')).then((r) => r || fetch(req)));
         };
         const timer = setTimeout(fallback, 3000);
         fetch(req)
@@ -49,7 +52,7 @@ self.addEventListener('fetch', (e) => {
             if (!res || !res.ok) return fallback();
             done = true;
             const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put('./', copy));
+            caches.open(CACHE).then((c) => c.put(page, copy));
             resolve(res);
           })
           .catch(() => {

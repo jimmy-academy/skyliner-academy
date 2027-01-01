@@ -141,6 +141,28 @@ A fourth network: the Light Rail loop in Tuen Mun, four levels.
 This network is schematic: stop positions are placed from memory of the town's layout, the other routes are
 modelled only where they overlap these two, and the area is drawn 3.2 times larger than the heavy-rail maps.
 
+## 赤鱲角空管 (air traffic control)
+
+A second game at `atc/`, with its own Home Screen icon and its own progress. Two separate positions:
+
+- **空中 (air)** — approach control on a radar map of the Pearl River mouth. Arrivals come in to four holding stacks.
+  Drag one onto the airport and the runways open out: drop it on a runway and it takes the next landing slot (the
+  preview shows the path and the seconds to landing), on a stack to hold, or on any empty spot to fly there, for
+  instance round a thunderstorm. Departures wait as strips at the bottom: drag one onto a runway. Gaps depend on
+  aircraft size (S = A380, H = heavy), so landing similar sizes together gets more out of a runway.
+- **地面 (ground)** — surface movement on a schematic of the airfield. Drag an arrival to a stand group and a ready
+  departure to a runway. Aircraft keep their distance and give way by themselves. Pushing back too many at once
+  burns fuel in the queue; leaving aircraft on stands leaves arrivals nowhere to park.
+
+Tap an alarm on an aircraft or runway to send help; tap any aircraft for its details. Nothing can collide: aircraft
+sent too close together in the air climb clear by themselves, at a cost in points.
+
+Three-runway use follows the Civil Aviation Department's description (north for arrivals, centre for departures, south
+mixed). The stack names are real reporting points at schematic positions; coastlines, separations, taxiways, stand
+numbers and traffic levels are simplified for play.
+
+`npx tsx test/atc.ts [level id]` plays a level headlessly, idle and with the reference player.
+
 ## Layout of the code
 
 ```
@@ -155,6 +177,7 @@ src/game/render.ts    canvas renderer (cached night map + live layer)
 src/game/game.ts      camera, pointer input, frame loop
 src/game/audio.ts     procedural Web Audio effects
 src/App.tsx           glass HUD, level sheet, result card
+src/atc/              the airport game: air.ts, ground.ts, field.ts (taxi graph), render.ts, game.ts
 test/                 headless simulation: `npm run sim`, `npx tsx test/calibrate.ts`
 ```
 
